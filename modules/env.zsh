@@ -36,6 +36,7 @@ add_to_path() {
 # pipx/pnpm/cargo expectations.
 typeset -a _env_user_bins=(
     "$HOME/.bun/bin"
+    "$HOME/.deno/bin"
     "${GOPATH:-$HOME/go}/bin"
     "$HOME/.go/bin"
     "$HOME/.cargo/bin"
