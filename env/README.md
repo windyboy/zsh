@@ -1,51 +1,80 @@
 # Local environment overrides
 
-`zshrc` sources `env/local/environment.env` when it exists. Create it from the
-tracked template, then add only machine-specific exports:
+Machine-specific config lives in gitignored files: `env/local/environment.env`,
+`env/local/hosts/<hostname>.env`, and `local.zsh` at the repo root. `zshrc`
+sources each when present. Create them from the tracked templates:
 
 ```bash
 cd "${ZSH_CONFIG_DIR:-$HOME/.config/zsh}/env"
 ./init-env.sh
-$EDITOR local/environment.env
 ```
 
-Use `export NAME=value` for values that must be inherited by programs started
-from the shell. Do not commit files in `env/local/`.
+## Which file?
 
-### Which file should I edit?
-
-| What you're changing | File |
+| Change | File |
 | --- | --- |
-| Machine-specific env vars (tool paths, mirrors, PATH, tokens) | `env/local/environment.env`, or `env/local/hosts/<hostname>.env` for per-machine overrides |
-| Repo-wide defaults (XDG dirs, history, editor) | `zshenv` |
-| PATH entries / runtime defaults (`add_to_path`, PAGER, LANG) | `modules/env.zsh` |
-| Personal tweaks | `local.zsh` (optional) |
+| Machine-specific exports: tokens, API keys, proxy, mirrors | `env/local/environment.env` |
+| Feature toggles (`ZSH_ENABLE_PLUGINS`, `ZSH_POSH_THEME`, `ZSH_PROFILE`) | `env/local/environment.env` |
+| Per-machine PATH additions (`add_to_path`) | `env/local/hosts/<hostname>.env` |
+| Aliases, functions, personal tweaks | `local.zsh` |
+| Overrides of module defaults (`PAGER`, `LANG`) | `local.zsh` or the per-host file — both load after modules |
+| Repo-wide defaults (XDG dirs, history) | `zshenv` |
+| Standard tool bin dirs, `add_to_path`, runtime defaults | `modules/env.zsh` |
 
-For day-to-day machine config, edit `env/local/environment.env` (create it with
-`./init-env.sh`) or `env/local/hosts/$(hostname).env` — both are gitignored, so
-secrets are safe. Use `add_to_path "<dir>" prepend|append` for PATH entries
-(defined in `modules/env.zsh`; dedups automatically).
+Rule of thumb: **pure `export`s → `environment.env`; code → `local.zsh`.**
 
-**Loading order matters:** `environment.env` is sourced *before* modules, so it
-holds `export`s and feature toggles (e.g. `ZSH_ENABLE_PLUGINS`, which
-`plugins.zsh` reads at load time). The per-host file is sourced *after*
-modules, so `add_to_path` is available there — put PATH additions in it.
+## Tool initialization
 
-### How to make the change take effect
+Version-manager and runtime init scripts are code, not exports:
 
-1. Add the variable with `export` (no `export` → child programs won't see it).
-2. Apply it: run `reload` (or `zreload`) to re-read the configuration — it
-   resets module tracking and PATH additions dedup automatically. You can also
-   `source ~/.config/zsh/zshrc` in a pinch, or open a new terminal (all new
-   shells).
-3. Verify: `echo $MY_VAR` or `env | grep MY_VAR`.
+| Setup | Where |
+| --- | --- |
+| Standard tool bins (`~/.bun`, `~/.deno`, `~/.cargo`, `~/.local/bin`, go) | Already handled by `modules/env.zsh` (`_env_user_bins`): existence-checked and deduped, missing tools are skipped |
+| Init needed on every machine | `modules/env.zsh`, following the lazy NVM loader there |
+| Init for this machine only | `local.zsh` |
 
-Changes only affect shells started after the edit — `source` gets them into the
-shell you're already in.
+Lazy-load single-machine tools to keep startup fast — sdkman in `local.zsh`:
 
-To migrate legacy `env/development.zsh` or `env/local.zsh` files, run
-`./migrate-env.sh` from this directory. Check an override for syntax with:
-
-```bash
-zsh -n local/environment.env
+```zsh
+sdk() {
+    unfunction sdk
+    [[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"
+    sdk "$@"
+}
 ```
+
+Source an init eagerly only if you need its commands (e.g. `java`) in every
+shell — sdkman's PATH is set by the init script itself.
+
+## After running an installer
+
+Installers (sdkman, nvm, rustup, …) append init lines to `~/.zshrc`,
+`~/.bashrc`, or `~/.profile`. This framework redirects `ZDOTDIR` (`zshenv`),
+so zsh never reads `~/.zshrc`: appended lines are inert — they cannot pollute
+the framework, but the tool stays uninitialized. Migrate them by hand:
+
+1. `tail ~/.zshrc` — see what the installer appended.
+2. Translate each line using the tables above (exports → `environment.env`,
+   init code and PATH → `local.zsh` or `modules/env.zsh`).
+3. Delete the appended lines.
+4. Verify `ls -la ~/.zshenv` still points to this framework — an installer
+   appending there would write into the tracked file.
+5. `reload`, then verify (`nvm --version`, `sdk version`, …).
+
+## Loading order (zshrc)
+
+1. `zshenv` — XDG paths, history
+2. `env/local/environment.env` — exports only; modules read toggles at load time
+3. `modules/` — `add_to_path`, PAGER/LANG defaults, lazy NVM
+4. `themes/prompt.zsh` and `local.zsh` — personal tweaks; can override module defaults
+5. `env/local/hosts/<hostname>.env` — per-machine overrides; `add_to_path` available
+
+## Apply and verify
+
+1. Use `export NAME=value` — without `export`, child processes won't see it.
+2. Run `reload` (alias `zreload`) or open a new terminal.
+3. Verify with `echo $MY_VAR` or `env | grep MY_VAR`.
+4. Syntax-check an override: `zsh -n local/environment.env`.
+
+Nothing under `env/local/` is committed. To migrate legacy
+`env/development.zsh` or `env/local.zsh`, run `./migrate-env.sh` from here.
