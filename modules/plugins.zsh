@@ -19,6 +19,7 @@ plugin_record_error() {
 
 # -------------------- Plugin Initialization --------------------
 plugin_init() {
+    [[ "${aliases[zi]:-}" == "zinit" ]] && unalias zi
     (( ${+functions[zinit]} )) && return 0
     local ZINIT_BIN="${ZINIT_HOME}/zinit.git"
 
@@ -33,7 +34,13 @@ plugin_init() {
         fi
     fi
 
+    # Prevent zinit from defining `alias zi=zinit`, which shadows zoxide's `zi`
+    # interactive directory picker (official zinit knob; `zinit` stays intact).
+    typeset -gA ZINIT
+    : ${ZINIT[NO_ALIASES]:=1}
+
     source "$ZINIT_BIN/zinit.zsh" || { plugin_record_error "Failed to source $ZINIT_BIN/zinit.zsh"; return 1; }
+    [[ "${aliases[zi]:-}" == "zinit" ]] && unalias zi
     return 0
 }
 

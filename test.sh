@@ -689,6 +689,10 @@ EOF
     # keep history-substring-search (never clobbered by Atuin).
     mkdir -p "$tmp/zinit/zinit.git"
     cat > "$tmp/zinit/zinit.git/zinit.zsh" <<'EOF'
+# Mirror upstream zinit: defines `alias zi=zinit` unless ZINIT[NO_ALIASES] is set.
+if [[ -z "${ZINIT[NO_ALIASES]:-}" ]]; then
+    builtin alias zi=zinit
+fi
 zinit() {
     case "$1 $2" in
         "light Aloxaf/fzf-tab")
@@ -719,6 +723,8 @@ EOF
             [[ "$(bindkey "^R")" == *"atuin-search" ]] || exit 4
             [[ "$(bindkey "^T")" == *"fzf-file-widget" ]] || exit 5
             [[ "$(bindkey "^[c")" == *"fzf-cd-widget" ]] || exit 6
+            [[ "$(whence -w zi)" == "zi: function" ]] || exit 7
+            [[ "$(zi demo)" == "MOCK_ZOXIDE_ZI:demo" ]] || exit 8
         ' >/dev/null 2>&1
     rc=$?
     rm -rf "$tmp"

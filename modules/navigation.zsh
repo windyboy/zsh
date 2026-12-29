@@ -27,6 +27,8 @@ up() {
 # Smart directory navigation (provides z and zi immediately in interactive shells;
 # completion.zsh wires up z's compdef after compinit runs)
 if [[ -o interactive ]] && (( $+commands[zoxide] )); then
+    # Clear any legacy zinit `zi` alias before defining zoxide's `zi()` function
+    [[ "${aliases[zi]:-}" == "zinit" ]] && unalias zi
     if _zoxide_init="$(zoxide init zsh 2>/dev/null)"; then
         eval "$_zoxide_init"
     fi
