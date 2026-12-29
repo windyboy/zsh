@@ -117,6 +117,7 @@ finalize() {
     log_success "Created: $HOME/.zshenv -> $ZSH_CONFIG_DIR/zshenv"
     log_info "Start a new shell to load the configuration: exec zsh"
     log_info "Plugins are off by default; set ZSH_ENABLE_PLUGINS=1 in env/local/environment.env to enable zinit."
+    log_info "Optional CLI tools (Arch Linux): run 'make tools-arch' to install recommended tools."
 }
 
 # Argument parsing
