@@ -16,11 +16,38 @@ backup() {
     cp "$file" "${file}.backup.$(date +%Y%m%d_%H%M%S)"
     color_green "Backed up: ${file}.backup.$(date +%Y%m%d_%H%M%S)"
 }
-# Find files/directories
-ff() { [[ $# -eq 0 ]] && echo "Usage: ff <pattern>" && return 1; find . -name "*$1*" -type f 2>/dev/null; }
-fdir() { [[ $# -eq 0 ]] && echo "Usage: fdir <pattern>" && return 1; find . -name "*$1*" -type d 2>/dev/null; }
-# Context search
-grepc() { [[ $# -eq 0 ]] && echo "Usage: grepc <pattern> [context_lines]" && return 1; grep -r -n -C "${2:-3}" "$1" . 2>/dev/null; }
+# Find files/directories (prefer fd/fdfind when installed, preserving hidden/unignored scope)
+ff() {
+    [[ $# -gt 0 ]] || { echo "Usage: ff <pattern>"; return 1; }
+    if (( $+commands[fd] )); then
+        command fd --type f --fixed-strings --hidden --no-ignore --exclude .git -- "$1"
+    elif (( $+commands[fdfind] )); then
+        command fdfind --type f --fixed-strings --hidden --no-ignore --exclude .git -- "$1"
+    else
+        find . -name "*$1*" -type f 2>/dev/null
+    fi
+}
+fdir() {
+    [[ $# -gt 0 ]] || { echo "Usage: fdir <pattern>"; return 1; }
+    if (( $+commands[fd] )); then
+        command fd --type d --fixed-strings --hidden --no-ignore --exclude .git -- "$1"
+    elif (( $+commands[fdfind] )); then
+        command fdfind --type d --fixed-strings --hidden --no-ignore --exclude .git -- "$1"
+    else
+        find . -name "*$1*" -type d 2>/dev/null
+    fi
+}
+# Context search (prefer ripgrep when installed)
+grepc() {
+    [[ $# -gt 0 ]] || { echo "Usage: grepc <pattern> [context_lines]"; return 1; }
+    local context="${2:-3}"
+    [[ "$context" =~ ^[0-9]+$ ]] || { echo "Usage: grepc <pattern> [context_lines]"; return 1; }
+    if (( $+commands[rg] )); then
+        command rg -n -C "$context" -- "$1" .
+    else
+        grep -r -n -C "$context" -- "$1" . 2>/dev/null
+    fi
+}
 
 # -------------------- System Information --------------------
 sysinfo() {

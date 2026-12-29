@@ -120,20 +120,12 @@ plugin_load_fzf_tab() {
 }
 
 # -------------------- Tool Configs --------------------
-# Lazy load zoxide
-z() {
-    unfunction z
-    if command -v zoxide >/dev/null 2>&1; then
-        eval "$(zoxide init zsh)"
-        z "$@"
-    else
-        color_red "zoxide not found"
-        return 1
-    fi
-}
-
 # fzf-tab configuration
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la "$realpath" 2>/dev/null'
+if (( $+commands[eza] )); then
+    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always "$realpath" 2>/dev/null'
+else
+    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la "$realpath" 2>/dev/null'
+fi
 zstyle ':fzf-tab:complete:*:*' fzf-flags --preview-window=right:60%:wrap
 
 # Initialize

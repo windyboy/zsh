@@ -74,6 +74,34 @@ export LANG="${LANG:-en_US.UTF-8}"
 # category, and minimal systems without the en_US.UTF-8 locale would warn
 # (setlocale) on every perl/grep invocation. Export it in env/local if wanted.
 
+# -------------------- fzf Defaults --------------------
+# Respect any user-defined FZF_* variables; enhance search/preview only when
+# fd (or Debian/Ubuntu fdfind) and bat (or batcat) are installed.
+if (( $+commands[fzf] )); then
+    _env_fd_cmd=""
+    if (( $+commands[fd] )); then
+        _env_fd_cmd="fd"
+    elif (( $+commands[fdfind] )); then
+        _env_fd_cmd="fdfind"
+    fi
+    if [[ -n "$_env_fd_cmd" ]]; then
+        export FZF_DEFAULT_COMMAND="${FZF_DEFAULT_COMMAND:-${_env_fd_cmd} --type f --hidden --exclude .git}"
+        export FZF_CTRL_T_COMMAND="${FZF_CTRL_T_COMMAND:-$FZF_DEFAULT_COMMAND}"
+        export FZF_ALT_C_COMMAND="${FZF_ALT_C_COMMAND:-${_env_fd_cmd} --type d --hidden --exclude .git}"
+    fi
+
+    _env_bat_cmd=""
+    if (( $+commands[bat] )); then
+        _env_bat_cmd="bat"
+    elif (( $+commands[batcat] )); then
+        _env_bat_cmd="batcat"
+    fi
+    if [[ -n "$_env_bat_cmd" && -z "${FZF_CTRL_T_OPTS:-}" ]]; then
+        export FZF_CTRL_T_OPTS="--preview '${_env_bat_cmd} --color=always --style=numbers --line-range=:300 {}'"
+    fi
+    unset _env_fd_cmd _env_bat_cmd
+fi
+
 # -------------------- Lazy Tool Loaders --------------------
 # Lazy load NVM to keep startup fast (moved from zshrc verbatim).
 # Prefer ~/.nvm when it exists: that is where nvm's official installer puts it.

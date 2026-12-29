@@ -77,6 +77,9 @@ setopt AUTO_PARAM_KEYS AUTO_PARAM_SLASH COMPLETE_IN_WORD HASH_LIST_ALL
 setopt INTERACTIVE_COMMENTS MULTIOS NOTIFY
 setopt NO_CLOBBER RM_STAR_WAIT PIPE_FAIL
 unsetopt BEEP CASE_GLOB FLOW_CONTROL
+# Establish emacs keymap early so completion.zsh and fzf-tab bind into emacs
+# even when $EDITOR defaults to vi (which otherwise starts ZLE in viins mode).
+bindkey -e 2>/dev/null || true
 
 # -------------------- Enhanced Error Handling --------------------
 # Safe source function with error handling

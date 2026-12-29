@@ -24,4 +24,13 @@ up() {
     cd "$path"
 }
 
+# Smart directory navigation (provides z and zi immediately in interactive shells;
+# completion.zsh wires up z's compdef after compinit runs)
+if [[ -o interactive ]] && (( $+commands[zoxide] )); then
+    if _zoxide_init="$(zoxide init zsh 2>/dev/null)"; then
+        eval "$_zoxide_init"
+    fi
+    unset _zoxide_init
+fi
+
 ZSH_MODULES_LOADED+=(navigation)

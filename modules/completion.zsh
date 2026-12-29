@@ -97,8 +97,12 @@ zstyle ':completion:*:(ssh|scp|rsync):*:hosts-host' ignored-patterns '*(.|:)*' l
 zstyle ':completion:*:manuals' separate-sections true
 
 # -------------------- Tool Integration --------------------
-if command -v eza >/dev/null 2>&1; then
+if (( $+commands[eza] )); then
     compdef _ls eza
+fi
+# navigation.zsh runs before compinit, so register zoxide's completion once compdef exists.
+if (( ${+functions[__zoxide_z_complete]} )); then
+    compdef __zoxide_z_complete z
 fi
 
 # -------------------- Tab Enhancement --------------------
