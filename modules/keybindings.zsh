@@ -15,8 +15,8 @@ bindkey '^[[B' down-line-or-history
 bindkey '^?' backward-delete-char
 bindkey '^H' backward-delete-char
 bindkey '^[[3~' delete-char
-bindkey '^I' complete-word
-bindkey '^[[Z' reverse-menu-complete
+# Tab (^I) and Shift+Tab (^[[Z) are managed exclusively by modules/completion.zsh
+# so fzf-tab's completion widget wrapper is never overwritten here.
 
 # Quick edit shortcut (Alt+E) — uses $EDITOR, falling back to VS Code
 bindkey -s '\ee' '${EDITOR:-code} .\n'

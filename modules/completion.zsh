@@ -102,6 +102,9 @@ if command -v eza >/dev/null 2>&1; then
 fi
 
 # -------------------- Tab Enhancement --------------------
+# completion.zsh is the sole owner of Tab (^I) and Shift+Tab (^[[Z) bindings.
+# Set base bindings before plugin_load_fzf_tab so fzf-tab wraps them cleanly
+# and later modules (such as keybindings.zsh) never clobber fzf-tab.
 bindkey '^I' complete-word
 bindkey '^[[Z' reverse-menu-complete
 zstyle ':completion:*' accept-exact '*(N)'

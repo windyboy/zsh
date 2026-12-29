@@ -193,12 +193,27 @@ test_modules() {
 
     # Backspace can arrive as either DEL (^?) or BS (^H), depending on the
     # terminal and SSH client. Both must delete the preceding character.
+    # keybindings.zsh must also preserve an existing ^I (Tab) binding so it
+    # never clobbers fzf-tab loaded earlier by completion.zsh.
     zsh -fc '
         typeset -a ZSH_MODULES_LOADED
+        zle -N fzf-tab-complete
+        bindkey -M emacs "^I" fzf-tab-complete
         source ./modules/keybindings.zsh
         [[ "$(bindkey -M emacs "^?")" == *"backward-delete-char" ]] || exit 1
-        [[ "$(bindkey -M emacs "^H")" == *"backward-delete-char" ]] || exit 1
-    ' || log_fail "Backspace bindings"
+        [[ "$(bindkey -M emacs "^H")" == *"backward-delete-char" ]] || exit 2
+        [[ "$(bindkey -M emacs "^I")" == *"fzf-tab-complete" ]] || exit 3
+    ' || log_fail "Keybinding contract (Backspace or Tab preservation)"
+
+    # utils.zsh must not define an fd() function that shadows the external fd binary.
+    zsh -fc '
+        ZSH_CONFIG_DIR="$PWD"
+        typeset -a ZSH_MODULES_LOADED
+        source ./modules/utils.zsh
+        (( ! ${+functions[fd]} )) || exit 1
+        (( ${+functions[fdir]} )) || exit 2
+        (( ! ${+functions[fzf_widgets]} )) || exit 3
+    ' || log_fail "utils.zsh conflict checks (fd/fdir/fzf_widgets)"
 
     # Exercise the registry parser and zinit calls rather than matching source
     # comments. The mocked function records the exact synchronous call order.
@@ -241,8 +256,8 @@ light Aloxaf/fzf-tab
 EOF
     cmp -s "$plugin_tmp/expected" "$plugin_tmp/calls" \
         || { rm -rf "$plugin_tmp"; log_fail "plugin registry or fzf-tab load order is incorrect"; }
-    [[ "$(grep -n 'compinit -[uC]' modules/completion.zsh | tail -n1 | cut -d: -f1)" -lt \
-       "$(grep -n 'plugin_load_fzf_tab' modules/completion.zsh | tail -n1 | cut -d: -f1)" ]] \
+    [[ "$(sed '/^rebuild_completion()/,$d' modules/completion.zsh | grep -n 'compinit -[uC]' | tail -n1 | cut -d: -f1)" -lt \
+       "$(sed '/^rebuild_completion()/,$d' modules/completion.zsh | grep -n 'plugin_load_fzf_tab' | tail -n1 | cut -d: -f1)" ]] \
         || { rm -rf "$plugin_tmp"; log_fail "fzf-tab loader must run after compinit"; }
 
     # A zinit failure is nonfatal to shell startup but must be visible through
@@ -316,7 +331,7 @@ test_documentation() {
     grep -q 'ZSH_PLUGIN_STATUS' modules/lib/validation.zsh \
         || log_fail "validation does not expose degraded plugin state"
 
-    for command in mkcd up backup ff fd grepc posh_theme posh_themes change_theme; do
+    for command in mkcd up backup ff fdir grepc posh_theme posh_themes change_theme; do
         grep -REq "^${command}\\(\\)" modules themes || log_fail "documented helper missing: $command"
     done
 

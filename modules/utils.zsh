@@ -18,7 +18,7 @@ backup() {
 }
 # Find files/directories
 ff() { [[ $# -eq 0 ]] && echo "Usage: ff <pattern>" && return 1; find . -name "*$1*" -type f 2>/dev/null; }
-fd() { [[ $# -eq 0 ]] && echo "Usage: fd <pattern>" && return 1; find . -name "*$1*" -type d 2>/dev/null; }
+fdir() { [[ $# -eq 0 ]] && echo "Usage: fdir <pattern>" && return 1; find . -name "*$1*" -type d 2>/dev/null; }
 # Context search
 grepc() { [[ $# -eq 0 ]] && echo "Usage: grepc <pattern> [context_lines]" && return 1; grep -r -n -C "${2:-3}" "$1" . 2>/dev/null; }
 
@@ -203,83 +203,6 @@ config() {
         color_red "❌ File does not exist: $target_file"
         return 1
     fi
-}
-
-# -------------------- FZF Widget Management --------------------
-fzf_widgets() {
-    [[ "$1" == "-h" || "$1" == "--help" ]] && {
-        echo "Usage: fzf_widgets [enable|disable|status|fix]"
-        echo "Manage FZF widget bindings to avoid zsh-syntax-highlighting warnings"
-        echo ""
-        echo "Commands:"
-        echo "  enable   - Enable FZF widget bindings"
-        echo "  disable  - Disable FZF widget bindings"
-        echo "  status   - View current status"
-        echo "  fix      - Fix zsh-syntax-highlighting warnings"
-        return 1
-    }
-
-    local action="${1:-status}"
-
-    case "$action" in
-        enable)
-            if command -v fzf >/dev/null 2>&1; then
-                autoload -Uz fzf-file-widget fzf-history-widget fzf-cd-widget 2>/dev/null || true
-                        bindkey '^[f' fzf-file-widget 2>/dev/null || true
-        bindkey '^[r' fzf-history-widget 2>/dev/null || true
-        bindkey '^[c' fzf-cd-widget 2>/dev/null || true
-                color_green "✅ FZF widgets enabled"
-                echo "Shortcuts: Alt+F (files), Alt+R (history), Alt+D (directories)"
-            else
-                color_red "❌ FZF not installed"
-            fi
-            ;;
-        disable)
-            bindkey -r '^[f' 2>/dev/null || true
-            bindkey -r '^[r' 2>/dev/null || true
-            bindkey -r '^[c' 2>/dev/null || true
-            color_green "✅ FZF widgets disabled"
-            ;;
-        fix)
-            # Fix zsh-syntax-highlighting warnings
-            if command -v fzf >/dev/null 2>&1; then
-                # Ensure FZF widgets are properly loaded
-                autoload -Uz fzf-file-widget fzf-history-widget fzf-cd-widget 2>/dev/null || true
-
-                # Rebind to ensure correct timing
-                bindkey -r '^[f' 2>/dev/null || true
-                bindkey -r '^[r' 2>/dev/null || true
-                bindkey -r '^[c' 2>/dev/null || true
-
-                # Delayed binding
-                zle -N fzf-file-widget 2>/dev/null || true
-                zle -N fzf-history-widget 2>/dev/null || true
-                zle -N fzf-cd-widget 2>/dev/null || true
-
-                color_green "✅ FZF widgets fixed"
-                echo "Please reload configuration: zreload"
-            else
-                color_red "❌ FZF not installed"
-            fi
-            ;;
-        status)
-            echo "🔍 FZF Widget Status:"
-            if command -v fzf >/dev/null 2>&1; then
-                color_green "✅ FZF installed"
-                echo "Binding status:"
-                bindkey | grep -E "(fzf-file-widget|fzf-history-widget|fzf-cd-widget)" || echo "  Not bound"
-                echo ""
-                echo "Widget status:"
-                zle -l | grep -E "(fzf-file-widget|fzf-history-widget|fzf-cd-widget)" || echo "  Not registered"
-            else
-                color_red "❌ FZF not installed"
-            fi
-            ;;
-        *)
-            color_red "Unknown operation: $action"
-            return 1
-            ;;
-    esac
 }
 
 # Mark module as loaded

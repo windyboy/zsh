@@ -60,7 +60,7 @@ Feature toggles (set in `env/local/environment.env` unless noted):
 
 ## Useful helpers
 
-`mkcd`, `up`, `backup`, `ff`, `fd`, `grepc`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
+`mkcd`, `up`, `backup`, `ff`, `fdir`, `grepc`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
 
 ## Project version
 
