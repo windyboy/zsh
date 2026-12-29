@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.6.3
+
+- **Fixed `zinit` shadowing `zoxide`'s `zi` command** (`modules/plugins.zsh`, `modules/navigation.zsh`, `test.sh`): set Zinit's official `ZINIT[NO_ALIASES]=1` before sourcing `zinit.zsh` (and defensively clear any lingering `alias zi=zinit` on load/reload) so `zi` always resolves to `zoxide`'s interactive directory picker while `zinit` remains untouched; added regression coverage in `test.sh`.
+
 ## v5.6.2
 
 - **Fixed `update.sh` exiting non-zero on clean updates & tightened backup cleanup** (`update.sh`): replaced the `read -d ''` + `sort` pipeline in `cleanup_old_backups()` (which hit EOF without a NUL delimiter and triggered `set -e` whenever any backup existed) with pure-Bash `LC_ALL=C` globbing that only removes non-symlink directories matching `^[0-9]{8}_[0-9]{6}$` beyond the 5 most recent, never touching manually created directories or symlinks.
