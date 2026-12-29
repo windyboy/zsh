@@ -37,8 +37,8 @@ if [[ -z "$EDITOR" ]]; then
 fi
 export VISUAL="${VISUAL:-$EDITOR}"
 
-# Initialize module tracking
-typeset -gax ZSH_MODULES_LOADED=()
+# Initialize module tracking (auto-deduplicated array)
+typeset -gaU ZSH_MODULES_LOADED=()
 
 # Shell-local load guard: do not export so nested shells re-run zshenv cleanly
 # instead of inheriting a parent's ZSH_ENV_LOADED=1.

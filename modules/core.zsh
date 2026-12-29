@@ -116,7 +116,16 @@ reload() {
             [[ -z "$2" ]] && { color_red "❌ Module name required"; return 1 }
             local modfile="$ZSH_CONFIG_DIR/modules/$2.zsh"
             if [[ -f "$modfile" ]]; then
-                source "$modfile" && color_green "✅ Reloaded module: $2"
+                # Ensure auto-deduplication and clear the target module guard
+                # so idempotent modules (env, colors) actually re-run on reload.
+                typeset -gaU ZSH_MODULES_LOADED
+                ZSH_MODULES_LOADED=("${(@)ZSH_MODULES_LOADED:#$2}")
+                if source "$modfile"; then
+                    color_green "✅ Reloaded module: $2"
+                else
+                    color_red "❌ Failed to reload module: $2"
+                    return 1
+                fi
             else
                 color_red "❌ Module not found: $2"
                 return 1
@@ -131,10 +140,9 @@ reload() {
         *)
             echo "🔄 Reloading all ZSH configuration..."
             unset ZSH_LOCAL_ENV_LOADED
-            # Reset module tracking like zshenv does: without this, every
-            # reload re-appends to ZSH_MODULES_LOADED (only colors/env guard
-            # against it) and the array doubles each time.
-            typeset -gax ZSH_MODULES_LOADED=()
+            # Reset module tracking like zshenv does: without this, idempotent
+            # modules (colors, env) skip re-initialization on full reload.
+            typeset -gaU ZSH_MODULES_LOADED=()
             source "$ZSH_CONFIG_DIR/zshrc"
             color_green "✅ Configuration reloaded"
             ;;

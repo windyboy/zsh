@@ -205,7 +205,8 @@ test_modules() {
         [[ "$(bindkey -M emacs "^I")" == *"fzf-tab-complete" ]] || exit 3
     ' || log_fail "Keybinding contract (Backspace or Tab preservation)"
 
-    # utils.zsh must not define an fd() function that shadows the external fd binary.
+    # utils.zsh must not define fd(), fzf_widgets(), or removed unsafe helpers
+    # (kill_by_name, tolower, rmempty).
     zsh -fc '
         ZSH_CONFIG_DIR="$PWD"
         typeset -a ZSH_MODULES_LOADED
@@ -213,7 +214,73 @@ test_modules() {
         (( ! ${+functions[fd]} )) || exit 1
         (( ${+functions[fdir]} )) || exit 2
         (( ! ${+functions[fzf_widgets]} )) || exit 3
-    ' || log_fail "utils.zsh conflict checks (fd/fdir/fzf_widgets)"
+        (( ! ${+functions[kill_by_name]} )) || exit 4
+        (( ! ${+functions[tolower]} )) || exit 5
+        (( ! ${+functions[rmempty]} )) || exit 6
+    ' || log_fail "utils.zsh conflict/cleanup checks (fd/fdir/fzf_widgets/removed helpers)"
+
+    # backup() must preserve permissions, refuse to overwrite an existing
+    # backup target, and propagate cp failures without printing success.
+    local backup_tmp backup_rc
+    backup_tmp="$(mktemp -d)"
+    BACKUP_TMP="$backup_tmp" zsh -fc '
+        ZSH_CONFIG_DIR="$PWD"
+        typeset -a ZSH_MODULES_LOADED
+        source ./modules/utils.zsh
+        printf "secret\n" > "$BACKUP_TMP/data.conf"
+        chmod 600 "$BACKUP_TMP/data.conf"
+
+        # 1. Successful backup preserves mode 600
+        out="$(backup "$BACKUP_TMP/data.conf")" || exit 1
+        dest="${out#*Backed up: }"
+        dest="${dest%$'\''\033'\''*}"
+        [[ -f "$dest" ]] || exit 2
+        perms="$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null)"
+        [[ "$perms" == "600" ]] || exit 3
+
+        # 2. Existing destination at same timestamp is refused (not overwritten)
+        date() { echo "20261229_120000"; }
+        printf "existing\n" > "$BACKUP_TMP/data.conf.backup.20261229_120000"
+        if backup "$BACKUP_TMP/data.conf" >/dev/null 2>&1; then
+            exit 4
+        fi
+        [[ "$(<"$BACKUP_TMP/data.conf.backup.20261229_120000")" == "existing" ]] || exit 5
+
+        # 3. Failing cp returns non-zero and does not report success
+        date() { echo "20261229_120001"; }
+        cp() { return 1; }
+        out="$(backup "$BACKUP_TMP/data.conf" 2>&1)" && exit 6
+        [[ "$out" != *"Backed up:"* ]] || exit 7
+    ' >/dev/null 2>&1
+    backup_rc=$?
+    rm -rf "$backup_tmp"
+    [[ $backup_rc -eq 0 ]] || log_fail "backup() safety and error handling failed ($backup_rc)"
+
+    # Single-module reload must actually re-run idempotent modules (env) and
+    # keep ZSH_MODULES_LOADED deduplicated across repeated reloads.
+    local reload_tmp reload_rc
+    reload_tmp="$(mktemp -d)"
+    env -i PATH="$PATH" HOME="$reload_tmp" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$reload_tmp/.config" \
+        XDG_CACHE_HOME="$reload_tmp/.cache" \
+        XDG_DATA_HOME="$reload_tmp/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        zsh -fc '
+            source ./zshenv
+            source ./zshrc >/dev/null 2>&1
+            unset PAGER
+            reload --module env >/dev/null 2>&1 || exit 1
+            [[ "${PAGER-unset}" == "less" ]] || exit 2
+
+            local before=${#ZSH_MODULES_LOADED} i
+            for i in {1..10}; do
+                reload --module aliases >/dev/null 2>&1 || exit 3
+            done
+            [[ ${#ZSH_MODULES_LOADED} -eq $before ]] || exit 4
+        ' >/dev/null 2>&1
+    reload_rc=$?
+    rm -rf "$reload_tmp"
+    [[ $reload_rc -eq 0 ]] || log_fail "reload --module env or ZSH_MODULES_LOADED dedup failed ($reload_rc)"
 
     # Exercise the registry parser and zinit calls rather than matching source
     # comments. The mocked function records the exact synchronous call order.
@@ -843,6 +910,45 @@ test_update_script() {
     backup_rc=$?
     rm -rf "$sandbox"
     [[ $backup_rc -eq 0 ]] || log_fail "configuration backup recurses into itself"
+
+    # Full successful main() run under set -euo pipefail must exit 0 with
+    # existing backups, retain only the 5 newest YYYYMMDD_HHMMSS backups, and
+    # never touch manually named directories or symlinks.
+    local cleanup_sandbox cleanup_rc ts
+    cleanup_sandbox="$(mktemp -d)"
+    (
+        source ./update.sh
+        ZSH_CONFIG_DIR="$cleanup_sandbox/config"
+        BACKUP_DIR="$ZSH_CONFIG_DIR/backup/20261207_111111"
+        HOME="$cleanup_sandbox/home"
+        mkdir -p "$ZSH_CONFIG_DIR/backup" "$HOME" "$cleanup_sandbox/link-target"
+        printf 'configuration\n' > "$ZSH_CONFIG_DIR/zshrc"
+        for ts in 20261201_111111 20261202_111111 20261203_111111 20261204_111111 20261205_111111 20261206_111111; do
+            mkdir -p "$ZSH_CONFIG_DIR/backup/$ts"
+        done
+        mkdir -p "$ZSH_CONFIG_DIR/backup/000_manual"
+        ln -s "$cleanup_sandbox/link-target" "$ZSH_CONFIG_DIR/backup/20261200_111111"
+
+        update_framework() { return 0; }
+        update_zinit() { return 0; }
+        update_oh_my_posh() { return 0; }
+        update_optional_tools() { return 0; }
+
+        main >/dev/null
+    )
+    cleanup_rc=$?
+    if [[ $cleanup_rc -ne 0 ]]; then
+        rm -rf "$cleanup_sandbox"
+        log_fail "update.sh main() exited non-zero ($cleanup_rc) when all updates succeeded"
+    fi
+    [[ ! -e "$cleanup_sandbox/config/backup/20261201_111111" ]] || { rm -rf "$cleanup_sandbox"; log_fail "oldest timestamp backup 20261201_111111 was not cleaned"; }
+    [[ ! -e "$cleanup_sandbox/config/backup/20261202_111111" ]] || { rm -rf "$cleanup_sandbox"; log_fail "second-oldest timestamp backup 20261202_111111 was not cleaned"; }
+    for ts in 20261203_111111 20261204_111111 20261205_111111 20261206_111111 20261207_111111; do
+        [[ -d "$cleanup_sandbox/config/backup/$ts" ]] || { rm -rf "$cleanup_sandbox"; log_fail "recent backup $ts should have been kept"; }
+    done
+    [[ -d "$cleanup_sandbox/config/backup/000_manual" ]] || { rm -rf "$cleanup_sandbox"; log_fail "manual directory 000_manual was deleted by backup cleanup"; }
+    [[ -L "$cleanup_sandbox/config/backup/20261200_111111" ]] || { rm -rf "$cleanup_sandbox"; log_fail "symlink backup entry was deleted by backup cleanup"; }
+    rm -rf "$cleanup_sandbox"
 
     grep -RInF '~/.config/zsh/zshrc' env/init-env.sh env/migrate-env.sh >/dev/null \
         && log_fail "environment scripts hardcode the configuration path"

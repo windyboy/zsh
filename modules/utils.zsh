@@ -10,11 +10,13 @@ source "$ZSH_CONFIG_DIR/modules/colors.zsh"
 # -------------------- File/Directory Operations --------------------
 # Backup file
 backup() {
-    [[ "$1" == "-h" || "$1" == "--help" || $# -eq 0 ]] && echo "Usage: backup <file>" && return 1
+    [[ "$1" == "-h" || "$1" == "--help" || $# -ne 1 ]] && { echo "Usage: backup <file>"; return 1; }
     local file="$1"
-    [[ ! -f "$file" ]] && color_red "Not found: $file" && return 1
-    cp "$file" "${file}.backup.$(date +%Y%m%d_%H%M%S)"
-    color_green "Backed up: ${file}.backup.$(date +%Y%m%d_%H%M%S)"
+    [[ -f "$file" ]] || { color_red "Not found: $file"; return 1; }
+    local dest="${file}.backup.$(date +%Y%m%d_%H%M%S)"
+    [[ ! -e "$dest" && ! -L "$dest" ]] || { color_red "Backup already exists: $dest"; return 1; }
+    cp -p -- "$file" "$dest" || { color_red "Backup failed: $file"; return 1; }
+    color_green "Backed up: $dest"
 }
 # Find files/directories (unified case-insensitive literal search; includes
 # hidden/ignored files, excludes .git across fd/fdfind and find)
@@ -95,12 +97,9 @@ newproject() {
 
 # -------------------- Text Processing --------------------
 lcount() { [[ $# -eq 0 ]] && echo "Usage: lcount <file...>" && return 1; for f in "$@"; do [[ -f "$f" ]] && echo "$f: $(wc -l < "$f") lines" || color_red "$f: Not found"; done; }
-rmempty() { [[ $# -eq 0 ]] && echo "Usage: rmempty <file>" && return 1; sed -i.bak '/^[[:space:]]*$/d' "$1" && rm -f "${1}.bak" && color_green "Removed empty lines: $1"; }
-tolower() { [[ $# -eq 0 ]] && echo "Usage: tolower <file>" && return 1; tr '[:upper:]' '[:lower:]' < "$1" > "${1}.tmp" && mv "${1}.tmp" "$1" && color_green "Converted to lowercase: $1"; }
 
 # -------------------- Process/Network --------------------
 psfind() { [[ $# -eq 0 ]] && echo "Usage: psfind <process_name>" && return 1; ps aux | grep -i "$1" | grep -v grep; }
-kill_by_name() { [[ $# -eq 0 ]] && echo "Usage: kill_by_name <process_name>" && return 1; ps aux | grep -i "$1" | grep -v grep | awk '{print $2}' | xargs kill -9; }
 monitor() { top -l 1 -s 0 | grep "CPU usage" 2>/dev/null || top -b -n1 | head -20; }
 myip() { curl -s ifconfig.me 2>/dev/null || color_red "Unable to get external IP"; }
 portcheck() { [[ $# -eq 0 ]] && echo "Usage: portcheck <port>" && return 1; nc -z localhost "$1" && color_green "Port $1: Open" || color_red "Port $1: Closed"; }
@@ -199,10 +198,8 @@ config() {
             return 0
             ;;
         reload)
-            color_cyan "🔄 Reloading configuration..."
-            source "$ZSH_CONFIG_DIR/zshrc"
-            color_green "✅ Configuration reloaded"
-            return 0
+            reload
+            return $?
             ;;
         validate)
             if [[ -f "$ZSH_CONFIG_DIR/test.sh" ]]; then

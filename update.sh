@@ -330,27 +330,29 @@ cleanup_old_backups() {
     log "Cleaning up old backups..."
 
     local backup_root="$ZSH_CONFIG_DIR/backup"
-    [[ -d "$backup_root" ]] || return 0
+    [[ -d "$backup_root" && ! -L "$backup_root" ]] || return 0
 
-    # Keep only the last 5 backups. Glob iteration (not find|sort|tail) keeps
-    # paths with spaces intact; timestamp names sort lexicographically.
+    # Keep only the last 5 auto-generated timestamp backups (YYYYMMDD_HHMMSS).
+    # Pure-bash globbing under LC_ALL=C sorts chronologically without invoking
+    # read/sort pipelines under set -e, and ignores manually named directories
+    # or symlinks.
     local -a backups=()
-    local backup
-    for backup in "$backup_root"/*_*; do
-        [[ -d "$backup" ]] && backups+=("$backup")
+    local dir i
+    # shellcheck disable=SC2034
+    local LC_ALL=C
+    for dir in "$backup_root"/*; do
+        [[ -d "$dir" && ! -L "$dir" ]] || continue
+        [[ "${dir##*/}" =~ ^[0-9]{8}_[0-9]{6}$ ]] || continue
+        backups+=("$dir")
     done
-    if ((${#backups[@]} == 0)); then
+    if ((${#backups[@]} <= 5)); then
         log "No old backups to clean"
         return 0
     fi
 
-    local -a sorted=()
-    IFS=$'\n' read -r -d '' -a sorted < <(printf '%s\n' "${backups[@]}" | sort -r)
-    ((${#sorted[@]} > 5)) || { log "No old backups to clean"; return 0; }
-
-    for backup in "${sorted[@]:5}"; do
-        log "Removing old backup: $backup"
-        rm -rf "$backup"
+    for ((i = 0; i < ${#backups[@]} - 5; i++)); do
+        log "Removing old backup: ${backups[i]}"
+        rm -rf -- "${backups[i]}" || return 1
     done
     success "Old backups cleaned up"
 }

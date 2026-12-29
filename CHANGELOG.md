@@ -1,5 +1,15 @@
 # Changelog
 
+## v5.6.2
+
+- **Fixed `update.sh` exiting non-zero on clean updates & tightened backup cleanup** (`update.sh`): replaced the `read -d ''` + `sort` pipeline in `cleanup_old_backups()` (which hit EOF without a NUL delimiter and triggered `set -e` whenever any backup existed) with pure-Bash `LC_ALL=C` globbing that only removes non-symlink directories matching `^[0-9]{8}_[0-9]{6}$` beyond the 5 most recent, never touching manually created directories or symlinks.
+- **Removed destructive low-frequency helpers & hardened `backup()`** (`modules/utils.zsh`):
+  - Removed `kill_by_name()` (broad `ps | grep | xargs kill -9` mis-kill risk; use `pgrep`/`pkill`), `tolower()` (permission downgrade + `.tmp` clobber), and `rmempty()` (overwrites and deletes existing `.bak` files).
+  - Hardened `backup()` to compute the timestamp once, refuse to overwrite existing destinations, preserve file permissions (`cp -p --`), and return non-zero without printing success if `cp` fails.
+  - Delegated `config reload` to `reload` for consistent module tracking.
+- **Fixed single-module reload & module list deduplication** (`zshenv`, `modules/core.zsh`): declared `ZSH_MODULES_LOADED` with `typeset -gaU` so repeated module loads never inflate the array, and cleared the target module entry inside `reload --module <mod>` before sourcing so idempotent modules like `env` and `colors` actually re-execute.
+- **Failure-path regression tests** (`test.sh`): added tests covering successful `update.sh main()` with 6 existing backups + manual directory + symlink, `backup()` permission preservation / collision refusal / `cp` failure propagation, removed helper assertions, `reload --module env`, and 10× repeated `reload --module aliases`.
+
 ## v5.6.1
 
 - **FZF empty-string override preservation** (`modules/env.zsh`): switched `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND`, and `FZF_CTRL_T_OPTS` defaults from `:-` / `-z` to unset-only checks (`-` / `${+VAR}`), so explicit empty strings (used by fzf to disable `Ctrl+T` / `Alt+C` or preview) are never overwritten.
