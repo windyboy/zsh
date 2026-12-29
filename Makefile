@@ -4,7 +4,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help test all syntax environment modules installer update install lint shellcheck zsh-syntax
+.PHONY: help test all syntax environment modules installer update install lint shellcheck zsh-syntax tools-arch
 
 help: ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -45,3 +45,8 @@ shellcheck: ## ShellCheck on supported shell scripts
 zsh-syntax: ## zsh -n over every .zsh file
 	@set -e; for f in zshrc zshenv modules/*.zsh modules/lib/*.zsh themes/*.zsh; do \
 		[ -e "$$f" ] || continue; zsh -n "$$f"; done
+
+tools-arch: ## Install recommended CLI tools on Arch Linux
+	sudo pacman -S --needed \
+		fzf ripgrep fd zoxide bat \
+		atuin jq eza btop git-delta

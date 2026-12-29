@@ -315,6 +315,243 @@ EOF
     log_pass
 }
 
+test_cli_tools_integration() {
+    log_test "CLI tools integration"
+    local tmp bare_bin full_bin no_atuin_bin rc
+    tmp="$(mktemp -d)"
+    bare_bin="$tmp/bare-bin"
+    full_bin="$tmp/full-bin"
+    no_atuin_bin="$tmp/no-atuin-bin"
+    mkdir -p "$bare_bin" "$full_bin" "$no_atuin_bin" "$tmp/home-bare" "$tmp/home-full" "$tmp/home-noatuin" "$tmp/home-plugins"
+
+    # Build a minimal PATH containing only core POSIX utilities (no optional CLI tools)
+    local cmd cmd_path
+    for cmd in zsh sh bash env ls cat grep find sed awk tr wc cut head tail sort uniq stat date mkdir rm cp mv touch dirname basename readlink mktemp hostname printf ps; do
+        cmd_path="$(command -v "$cmd" 2>/dev/null || true)"
+        [[ -n "$cmd_path" ]] && ln -sf "$cmd_path" "$bare_bin/$cmd"
+    done
+
+    # Populate full_bin with core utils plus deterministic shims for the CLI tools
+    cp -a "$bare_bin/." "$full_bin/"
+
+    cat > "$full_bin/fd" <<'EOF'
+#!/usr/bin/env sh
+printf 'MOCK_FD:%s\n' "$*"
+EOF
+    cat > "$full_bin/rg" <<'EOF'
+#!/usr/bin/env sh
+printf 'MOCK_RG:%s\n' "$*"
+EOF
+    cat > "$full_bin/eza" <<'EOF'
+#!/usr/bin/env sh
+printf 'MOCK_EZA:%s\n' "$*"
+EOF
+    cat > "$full_bin/bat" <<'EOF'
+#!/usr/bin/env sh
+printf 'MOCK_BAT:%s\n' "$*"
+EOF
+    cat > "$full_bin/zoxide" <<'EOF'
+#!/usr/bin/env sh
+if [ "$1" = "init" ] && [ "$2" = "zsh" ]; then
+cat <<'ZEOF'
+__zoxide_hook() { :; }
+typeset -ga chpwd_functions
+chpwd_functions=("${(@)chpwd_functions:#__zoxide_hook}")
+chpwd_functions+=(__zoxide_hook)
+z() { print -r -- "MOCK_ZOXIDE_Z:$*"; }
+zi() { print -r -- "MOCK_ZOXIDE_ZI:$*"; }
+__zoxide_z_complete() { :; }
+if (( ${+functions[compdef]} )); then
+    compdef __zoxide_z_complete z
+fi
+ZEOF
+fi
+EOF
+    cat > "$full_bin/fzf" <<'EOF'
+#!/usr/bin/env sh
+if [ "$1" = "--zsh" ]; then
+cat <<'ZEOF'
+### key-bindings.zsh ###
+fzf-file-widget() { :; }
+fzf-cd-widget() { :; }
+fzf-history-widget() { :; }
+zle -N fzf-file-widget
+zle -N fzf-cd-widget
+zle -N fzf-history-widget
+bindkey -M emacs '^T' fzf-file-widget
+bindkey -M emacs '\ec' fzf-cd-widget
+bindkey -M emacs '^R' fzf-history-widget
+### end: key-bindings.zsh ###
+### completion.zsh ###
+fzf-completion() { :; }
+zle -N fzf-completion
+bindkey '^I' fzf-completion
+### end: completion.zsh ###
+ZEOF
+fi
+EOF
+    cat > "$full_bin/atuin" <<'EOF'
+#!/usr/bin/env sh
+if [ "$1" = "init" ] && [ "$2" = "zsh" ]; then
+    for arg in "$@"; do
+        [ "$arg" = "--disable-up-arrow" ] && disable_up=1
+    done
+    [ "${disable_up:-0}" = "1" ] || exit 1
+cat <<'ZEOF'
+autoload -Uz add-zsh-hook
+_atuin_preexec() { :; }
+_atuin_precmd() { :; }
+_atuin_zshaddhistory() { :; }
+add-zsh-hook preexec _atuin_preexec
+add-zsh-hook precmd _atuin_precmd
+add-zsh-hook zshaddhistory _atuin_zshaddhistory
+if [ -n "${ZSH_AUTOSUGGEST_STRATEGY:-}" ]; then
+    ZSH_AUTOSUGGEST_STRATEGY=("atuin" "${ZSH_AUTOSUGGEST_STRATEGY[@]}")
+else
+    ZSH_AUTOSUGGEST_STRATEGY=("atuin")
+fi
+_atuin_search() { :; }
+zle -N atuin-search _atuin_search
+bindkey -M emacs '^r' atuin-search
+ZEOF
+fi
+EOF
+    chmod +x "$full_bin/fd" "$full_bin/rg" "$full_bin/eza" "$full_bin/bat" "$full_bin/zoxide" "$full_bin/fzf" "$full_bin/atuin"
+
+    cp -a "$full_bin/." "$no_atuin_bin/"
+    rm -f "$no_atuin_bin/atuin"
+
+    # 1. Clean startup when NONE of the optional tools are installed
+    env -i PATH="$bare_bin" HOME="$tmp/home-bare" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-bare/.config" \
+        XDG_CACHE_HOME="$tmp/home-bare/.cache" \
+        XDG_DATA_HOME="$tmp/home-bare/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        "$bare_bin/zsh" -i -c '
+            [[ "$(alias l)" == *"ls"* ]] || exit 1
+            [[ "$(alias ll)" == *"ls -lh"* ]] || exit 2
+            [[ "$(alias c)" == *"cat"* ]] || exit 3
+            [[ -z "${FZF_DEFAULT_COMMAND:-}" ]] || exit 4
+            [[ -z "${FZF_CTRL_T_OPTS:-}" ]] || exit 5
+            [[ "$(bindkey "^I")" == *"complete-word" ]] || exit 6
+            [[ "$(bindkey "^[[Z")" == *"reverse-menu-complete" ]] || exit 7
+            (( ! ${+functions[fd]} )) || exit 8
+            (( ${+functions[fdir]} )) || exit 9
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "bare startup without optional tools failed ($rc)"; }
+
+    # 2. All tools installed (plugins disabled): fd binary, z/zi + compdef,
+    # Atuin Ctrl+R, fzf Ctrl+T/Alt+C, Tab preserved, eza/bat aliases,
+    # FZF_* defaults, ff/fdir/grepc delegation, and idempotent reloads
+    env -i PATH="$full_bin" HOME="$tmp/home-full" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-full/.config" \
+        XDG_CACHE_HOME="$tmp/home-full/.cache" \
+        XDG_DATA_HOME="$tmp/home-full/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        "$full_bin/zsh" -i -c '
+            [[ "$(whence -w fd)" == "fd: command" ]] || exit 1
+            [[ "$(whence -w z)" == "z: function" ]] || exit 2
+            [[ "$(whence -w zi)" == "zi: function" ]] || exit 3
+            [[ "${_comps[z]:-}" == "__zoxide_z_complete" ]] || exit 4
+            [[ "$(bindkey "^R")" == *"atuin-search" ]] || exit 5
+            [[ "$(bindkey "^T")" == *"fzf-file-widget" ]] || exit 6
+            [[ "$(bindkey "^[c")" == *"fzf-cd-widget" ]] || exit 7
+            [[ "$(bindkey "^I")" == *"complete-word" ]] || exit 8
+            [[ "$(bindkey "^[[Z")" == *"reverse-menu-complete" ]] || exit 9
+            [[ "$(alias l)" == *"eza"* && "$(alias lt)" == *"eza --tree"* ]] || exit 10
+            [[ "$(alias c)" == *"bat"* ]] || exit 11
+            [[ "$FZF_DEFAULT_COMMAND" == "fd --type f --hidden --exclude .git" ]] || exit 12
+            [[ "$FZF_CTRL_T_OPTS" == *"bat --color=always --style=numbers --line-range=:300 {}"* ]] || exit 13
+            [[ "$(ff sample)" == MOCK_FD:*--type\ f*sample* ]] || exit 14
+            [[ "$(fdir sample)" == MOCK_FD:*--type\ d*sample* ]] || exit 15
+            [[ "$(grepc needle 2)" == MOCK_RG:*-C\ 2*needle* ]] || exit 16
+
+            local c0=${#chpwd_functions} e0=${#preexec_functions} p0=${#precmd_functions} h0=${#zshaddhistory_functions} a0=${#ZSH_AUTOSUGGEST_STRATEGY}
+            reload >/dev/null 2>&1
+            reload >/dev/null 2>&1
+            [[ ${#chpwd_functions} -eq $c0 ]] || exit 17
+            [[ ${#preexec_functions} -eq $e0 ]] || exit 18
+            [[ ${#precmd_functions} -eq $p0 ]] || exit 19
+            [[ ${#zshaddhistory_functions} -eq $h0 ]] || exit 20
+            [[ ${#ZSH_AUTOSUGGEST_STRATEGY} -eq $a0 ]] || exit 21
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "full CLI tools integration failed ($rc)"; }
+
+    # 3. Without Atuin, Ctrl+R falls back to fzf-history-widget
+    env -i PATH="$no_atuin_bin" HOME="$tmp/home-noatuin" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-noatuin/.config" \
+        XDG_CACHE_HOME="$tmp/home-noatuin/.cache" \
+        XDG_DATA_HOME="$tmp/home-noatuin/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        "$no_atuin_bin/zsh" -i -c '
+            [[ "$(bindkey "^R")" == *"fzf-history-widget" ]] || exit 1
+            [[ "$(bindkey "^T")" == *"fzf-file-widget" ]] || exit 2
+            [[ "$(bindkey "^[c")" == *"fzf-cd-widget" ]] || exit 3
+            [[ "$(bindkey "^I")" == *"complete-word" ]] || exit 4
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "Ctrl+R fallback to fzf without Atuin failed ($rc)"; }
+
+    # 4. User-provided FZF_* environment overrides are preserved verbatim
+    env -i PATH="$full_bin" HOME="$tmp/home-full" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-full/.config" \
+        XDG_CACHE_HOME="$tmp/home-full/.cache" \
+        XDG_DATA_HOME="$tmp/home-full/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        FZF_DEFAULT_COMMAND="custom-fd-cmd" \
+        FZF_CTRL_T_OPTS="--custom-preview" \
+        "$full_bin/zsh" -i -c '
+            [[ "$FZF_DEFAULT_COMMAND" == "custom-fd-cmd" ]] || exit 1
+            [[ "$FZF_CTRL_T_COMMAND" == "custom-fd-cmd" ]] || exit 2
+            [[ "$FZF_CTRL_T_OPTS" == "--custom-preview" ]] || exit 3
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "user FZF_* overrides were clobbered ($rc)"; }
+
+    # 5. With fzf-tab and history-substring-search active, fzf-tab owns ^I
+    # (never clobbered by fzf completion.zsh or keybindings.zsh) and Up/Down
+    # keep history-substring-search (never clobbered by Atuin).
+    mkdir -p "$tmp/zinit/zinit.git"
+    cat > "$tmp/zinit/zinit.git/zinit.zsh" <<'EOF'
+zinit() {
+    case "$1 $2" in
+        "light Aloxaf/fzf-tab")
+            fzf-tab-complete() { :; }
+            zle -N fzf-tab-complete
+            bindkey '^I' fzf-tab-complete
+            ;;
+        "light zsh-users/zsh-history-substring-search")
+            history-substring-search-up() { :; }
+            history-substring-search-down() { :; }
+            zle -N history-substring-search-up
+            zle -N history-substring-search-down
+            ;;
+    esac
+    return 0
+}
+EOF
+    env -i PATH="$full_bin" HOME="$tmp/home-plugins" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-plugins/.config" \
+        XDG_CACHE_HOME="$tmp/home-plugins/.cache" \
+        XDG_DATA_HOME="$tmp/home-plugins/.local/share" \
+        ZINIT_HOME="$tmp/zinit" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=1 ZSH_DISABLE_POSH=1 \
+        "$full_bin/zsh" -i -c '
+            [[ "$(bindkey "^I")" == *"fzf-tab-complete" ]] || exit 1
+            [[ "$(bindkey "^[[A")" == *"history-substring-search-up" ]] || exit 2
+            [[ "$(bindkey "^[[B")" == *"history-substring-search-down" ]] || exit 3
+            [[ "$(bindkey "^R")" == *"atuin-search" ]] || exit 4
+            [[ "$(bindkey "^T")" == *"fzf-file-widget" ]] || exit 5
+            [[ "$(bindkey "^[c")" == *"fzf-cd-widget" ]] || exit 6
+        ' >/dev/null 2>&1
+    rc=$?
+    rm -rf "$tmp"
+    [[ $rc -eq 0 ]] || log_fail "fzf-tab / history-substring-search coexistence failed ($rc)"
+    log_pass
+}
+
 test_documentation() {
     log_test "Documentation"
 
@@ -536,6 +773,7 @@ run_all() {
     test_posh_theme_precedence
     test_prompt_spacing
     test_modules
+    test_cli_tools_integration
     test_documentation
     test_installer_contract
     test_update_script
@@ -553,7 +791,10 @@ case "${1:-all}" in
         test_posh_theme_precedence
         test_prompt_spacing
         ;;
-    modules) test_modules ;;
+    modules)
+        test_modules
+        test_cli_tools_integration
+        ;;
     installer) test_installer_contract ;;
     update) test_update_script ; test_machine_specific_moved ;;
     --help|-h)

@@ -1,4 +1,4 @@
-# Zsh Configuration v5.5.0
+# Zsh Configuration v5.6.0
 
 A personal, modular Zsh configuration for macOS, Linux, and WSL.
 
@@ -7,7 +7,30 @@ A personal, modular Zsh configuration for macOS, Linux, and WSL.
 - Zsh 5.8 or newer
 - Git
 
-Optional integrations such as oh-my-posh, fzf, zoxide, and eza are detected at runtime. Install them with your preferred package manager if you want those features. Plugins via zinit are opt-in: set `ZSH_ENABLE_PLUGINS=1` in `env/local/environment.env` to load the entries in `plugins/core.list` (off by default).
+### Recommended CLI tools (optional)
+
+All optional integrations are detected at runtime and degrade gracefully when absent — the shell starts cleanly with only Zsh and Git:
+
+| Tool | Integration |
+| --- | --- |
+| `fzf` | Official key-bindings (`Ctrl+T` file search, `Alt+C` directory jump, `Ctrl+R` fallback) |
+| `fd` (`fdfind`) | Default `fzf` file/directory backend; accelerates `ff` and `fdir` |
+| `ripgrep` (`rg`) | Accelerates `grepc` context search |
+| `zoxide` | Immediate `z` / `zi` directory jumping with tab completion |
+| `bat` (`batcat`) | `c` viewer alias and `fzf` `Ctrl+T` file preview |
+| `eza` | Conditional `l`/`ll`/`la`/`lla`/`lt` aliases and `fzf-tab` preview (`ls` stays unshadowed) |
+| `atuin` | `Ctrl+R` history search (`--disable-up-arrow` preserves Up/Down substring search) |
+| `jq`, `btop` | Standalone CLI utilities |
+| `delta` | Git pager (managed in Git config / dotfiles) |
+| `oh-my-posh` | Prompt theme engine with built-in fallback prompt |
+
+On Arch Linux you can install the recommended CLI tools via:
+
+```bash
+make tools-arch
+```
+
+Plugins via zinit are opt-in: set `ZSH_ENABLE_PLUGINS=1` in `env/local/environment.env` to load the entries in `plugins/core.list` (off by default).
 
 ## Install
 
@@ -61,6 +84,7 @@ PATH is managed centrally by `modules/env.zsh`. All directories are added throug
 | Directory | Purpose |
 |-----------|---------|
 | `$HOME/.bun/bin` | Bun |
+| `$HOME/.deno/bin` | Deno |
 | `$GOPATH/bin` | Go |
 | `$HOME/.go/bin` | Go (fallback) |
 | `$HOME/.cargo/bin` | Rust / Cargo |

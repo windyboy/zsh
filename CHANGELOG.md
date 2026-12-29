@@ -1,5 +1,17 @@
 # Changelog
 
+## v5.6.0
+
+- **Breaking / compatibility**: renamed the `fd()` directory-search helper in `modules/utils.zsh` to `fdir()` so it no longer shadows the external `fd` binary, and removed the redundant `fzf_widgets()` helper in favor of official `fzf` key-bindings integration.
+- **Keybinding & completion fixes**: removed duplicate `Tab` (`^I`) and `Shift+Tab` (`^[[Z`) bindings from `modules/keybindings.zsh` so `modules/completion.zsh` (and `fzf-tab`) exclusively owns Tab completion; established `bindkey -e` early in `modules/core.zsh` so hosts where `$EDITOR` defaults to `vi` no longer drop `completion.zsh`/`fzf-tab` bindings when `keybindings.zsh` switches from `viins` to `emacs`.
+- **Modern CLI tool integrations** (all optional, degrading cleanly when absent):
+  - `eza` & `bat`/`batcat` (`modules/aliases.zsh`): added conditional `l`/`ll`/`la`/`lla`/`lt` and `c` aliases without overriding `ls`, `cat`, `grep`, `find`, `cd`, `top`, or `diff`.
+  - `fzf` + `fd`/`fdfind` + `bat`/`batcat` (`modules/env.zsh`, `modules/keybindings.zsh`): configured non-clobbering `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND`, and `FZF_CTRL_T_OPTS` defaults; loaded only the `key-bindings.zsh` portion of `fzf --zsh` (with legacy file fallback) so `fzf`'s `completion.zsh` never takes over `Tab` from `fzf-tab`.
+  - `atuin` (`modules/keybindings.zsh`): integrated `atuin init zsh --disable-up-arrow` after `fzf` so Atuin owns `Ctrl+R` (falling back to `fzf` when absent) while preserving `↑`/`↓` `history-substring-search`, guarding read-only environments, and deduplicating `ZSH_AUTOSUGGEST_STRATEGY` across reloads.
+  - `zoxide` (`modules/navigation.zsh`, `modules/completion.zsh`, `modules/plugins.zsh`): replaced the lazy `z()` wrapper with direct interactive `zoxide init zsh` so both `z` and `zi` work immediately at startup, and registered `compdef __zoxide_z_complete z` after `compinit`.
+  - `fd`/`fdfind` & `ripgrep` (`modules/utils.zsh`): accelerated `ff`, `fdir`, and `grepc` with `fd`/`rg` when installed while retaining `find`/`grep` fallbacks.
+- **Maintenance & tests**: added `make tools-arch` for installing recommended CLI tools on Arch Linux, expanded `test.sh` with end-to-end CLI tool integration tests covering bare/full/fallback/plugin/override/reload scenarios, fixed the `compinit` line-order test assertion in `test.sh`, and updated `README.md` and `REFERENCE.md`.
+
 ## v5.5.0
 
 - Hardened the installer/update scripts: `update.sh` now re-execs its updated copy when a pull changes the script itself (bash reads scripts by byte offset, so continuing mid-file risks garbled execution); the config snapshot excludes `.git` and `backup/` is gitignored (snapshots previously duplicated the whole repository history and polluted `git status`); a missing zinit is now a skip instead of a hard failure — a default install (plugins off) used to make every `./update.sh` exit 1; `install.sh` no longer crashes on a dangling `~/.zshenv` symlink (`-e` misses it; `ln -s` then fails with "File exists" under `set -e`, bypassing consent/`--force`); oh-my-posh install failures clean up their temp file; backup cleanup globs instead of `find | sort | tail` (space-safe, only timestamp dirs).

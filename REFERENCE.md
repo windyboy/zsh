@@ -62,6 +62,32 @@ Feature toggles (set in `env/local/environment.env` unless noted):
 
 `mkcd`, `up`, `backup`, `ff`, `fdir`, `grepc`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
 
+- `ff <pattern>` and `fdir <pattern>` prefer `fd` (or Debian/Ubuntu `fdfind`) with `--fixed-strings --hidden --no-ignore --exclude .git` and fall back to `find`. The external `fd` binary is never shadowed.
+- `grepc <pattern> [context_lines]` prefers `rg` (`ripgrep`) and falls back to `grep -r`.
+- `z` and `zi` are initialized directly in interactive shells by `modules/navigation.zsh` when `zoxide` is installed, with `z` completion registered in `modules/completion.zsh` after `compinit`.
+
+## Keybindings
+
+`modules/completion.zsh` owns `Tab` and `Shift+Tab`; `modules/keybindings.zsh` manages interactive search and editing bindings in `emacs` mode (established early by `modules/core.zsh`):
+
+| Shortcut | Handler | Notes |
+| --- | --- | --- |
+| `Ctrl+R` | Atuin (`atuin-search`) | Falls back to `fzf-history-widget` when Atuin is absent, or standard Zsh search when neither is installed. |
+| `Ctrl+T` | `fzf` (`fzf-file-widget`) | Uses `fd`/`fdfind` and `bat`/`batcat` preview when available. |
+| `Alt+C` | `fzf` (`fzf-cd-widget`) | Uses `fd`/`fdfind` directory listing when available. |
+| `Tab` | `fzf-tab` / `complete-word` | `fzf` loads only its key-bindings section so `fzf-tab` is never overwritten. |
+| `Shift+Tab` | `reverse-menu-complete` | Reverse completion cycling. |
+| `↑` / `↓` | `history-substring-search` | Preserved via Atuin's `--disable-up-arrow`; falls back to `up-line-or-history` / `down-line-or-history`. |
+| `Alt+E` | Quick editor | Launches `${EDITOR:-code} .`. |
+
+## Conditional aliases & defaults
+
+Standard commands (`ls`, `cat`, `grep`, `find`, `cd`, `top`, `diff`, `fd`) keep their native semantics and are never replaced by alternative tools:
+
+- File listing (`modules/aliases.zsh`): when `eza` is installed, `l='eza'`, `ll='eza -lh --git'`, `la='eza -a'`, `lla='eza -lah --git'`, `lt='eza --tree --level=2'`; otherwise `l`/`ll`/`la`/`lla` wrap `ls`.
+- File viewing (`modules/aliases.zsh`): `c` uses `bat` → `batcat` → `cat`.
+- `fzf` defaults (`modules/env.zsh`): when `fzf` is installed and the corresponding variable is unset, exports `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND` (using `fd`/`fdfind`) and `FZF_CTRL_T_OPTS` (using `bat`/`batcat` preview). User-defined values in `env/local/environment.env` or `local.zsh` are always preserved.
+
 ## Project version
 
 `VERSION` is the canonical version source. Runtime `version` and `install.sh` use it.
