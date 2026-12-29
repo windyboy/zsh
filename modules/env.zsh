@@ -75,8 +75,9 @@ export LANG="${LANG:-en_US.UTF-8}"
 # (setlocale) on every perl/grep invocation. Export it in env/local if wanted.
 
 # -------------------- fzf Defaults --------------------
-# Respect any user-defined FZF_* variables; enhance search/preview only when
-# fd (or Debian/Ubuntu fdfind) and bat (or batcat) are installed.
+# Respect any user-defined FZF_* variables — including explicit empty strings
+# (e.g. FZF_CTRL_T_COMMAND='' to disable a binding). Enhance search/preview
+# only when fd (or Debian/Ubuntu fdfind) and bat (or batcat) are installed.
 if (( $+commands[fzf] )); then
     _env_fd_cmd=""
     if (( $+commands[fd] )); then
@@ -85,9 +86,9 @@ if (( $+commands[fzf] )); then
         _env_fd_cmd="fdfind"
     fi
     if [[ -n "$_env_fd_cmd" ]]; then
-        export FZF_DEFAULT_COMMAND="${FZF_DEFAULT_COMMAND:-${_env_fd_cmd} --type f --hidden --exclude .git}"
-        export FZF_CTRL_T_COMMAND="${FZF_CTRL_T_COMMAND:-$FZF_DEFAULT_COMMAND}"
-        export FZF_ALT_C_COMMAND="${FZF_ALT_C_COMMAND:-${_env_fd_cmd} --type d --hidden --exclude .git}"
+        export FZF_DEFAULT_COMMAND="${FZF_DEFAULT_COMMAND-${_env_fd_cmd} --type f --hidden --exclude .git}"
+        export FZF_CTRL_T_COMMAND="${FZF_CTRL_T_COMMAND-$FZF_DEFAULT_COMMAND}"
+        export FZF_ALT_C_COMMAND="${FZF_ALT_C_COMMAND-${_env_fd_cmd} --type d --hidden --exclude .git}"
     fi
 
     _env_bat_cmd=""
@@ -96,7 +97,7 @@ if (( $+commands[fzf] )); then
     elif (( $+commands[batcat] )); then
         _env_bat_cmd="batcat"
     fi
-    if [[ -n "$_env_bat_cmd" && -z "${FZF_CTRL_T_OPTS:-}" ]]; then
+    if [[ -n "$_env_bat_cmd" ]] && (( ! ${+FZF_CTRL_T_OPTS} )); then
         export FZF_CTRL_T_OPTS="--preview '${_env_bat_cmd} --color=always --style=numbers --line-range=:300 {}'"
     fi
     unset _env_fd_cmd _env_bat_cmd

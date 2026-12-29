@@ -40,14 +40,18 @@ _zsh_load_fzf_keybindings() {
         if [[ "$_fzf_script" == *"$_kb_start"* && "$_fzf_script" == *"$_kb_end"* ]]; then
             _fzf_script="${_fzf_script#*"$_kb_start"}"
             _fzf_script="${_fzf_script%%"$_kb_end"*}"
+            eval "$_fzf_script"
+            return 0
         elif [[ "$_fzf_script" == *"$_comp_start"* ]]; then
             _fzf_script="${_fzf_script%%"$_comp_start"*}"
+            eval "$_fzf_script"
+            return 0
         fi
-        eval "$_fzf_script"
-        return 0
+        # Unrecognized `fzf --zsh` format: refuse to eval raw output that may
+        # include completion.zsh and overwrite ^I; try standalone files instead.
     fi
 
-    # Fallback for older fzf (< 0.48) without --zsh
+    # Fallback for older fzf (< 0.48) or unrecognized `fzf --zsh` output
     local _kb_file
     for _kb_file in \
         /usr/share/fzf/key-bindings.zsh \

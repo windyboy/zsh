@@ -463,9 +463,9 @@ EOF
             [[ "$(alias c)" == *"bat"* ]] || exit 11
             [[ "$FZF_DEFAULT_COMMAND" == "fd --type f --hidden --exclude .git" ]] || exit 12
             [[ "$FZF_CTRL_T_OPTS" == *"bat --color=always --style=numbers --line-range=:300 {}"* ]] || exit 13
-            [[ "$(ff sample)" == MOCK_FD:*--type\ f*sample* ]] || exit 14
-            [[ "$(fdir sample)" == MOCK_FD:*--type\ d*sample* ]] || exit 15
-            [[ "$(grepc needle 2)" == MOCK_RG:*-C\ 2*needle* ]] || exit 16
+            [[ "$(ff sample)" == MOCK_FD:*--type\ f*--fixed-strings*--ignore-case*--hidden*--no-ignore*--exclude\ .git*sample* ]] || exit 14
+            [[ "$(fdir sample)" == MOCK_FD:*--type\ d*--fixed-strings*--ignore-case*--hidden*--no-ignore*--exclude\ .git*sample* ]] || exit 15
+            [[ "$(grepc needle 2)" == MOCK_RG:*--hidden*--no-ignore*--glob\ !.git*-F*-C\ 2*needle* ]] || exit 16
 
             local c0=${#chpwd_functions} e0=${#preexec_functions} p0=${#precmd_functions} h0=${#zshaddhistory_functions} a0=${#ZSH_AUTOSUGGEST_STRATEGY}
             reload >/dev/null 2>&1
@@ -494,7 +494,8 @@ EOF
     rc=$?
     [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "Ctrl+R fallback to fzf without Atuin failed ($rc)"; }
 
-    # 4. User-provided FZF_* environment overrides are preserved verbatim
+    # 4. User-provided FZF_* environment overrides are preserved verbatim —
+    # including explicit empty strings (which fzf uses to disable bindings).
     env -i PATH="$full_bin" HOME="$tmp/home-full" TERM=xterm-256color \
         XDG_CONFIG_HOME="$tmp/home-full/.config" \
         XDG_CACHE_HOME="$tmp/home-full/.cache" \
@@ -509,6 +510,112 @@ EOF
         ' >/dev/null 2>&1
     rc=$?
     [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "user FZF_* overrides were clobbered ($rc)"; }
+
+    env -i PATH="$full_bin" HOME="$tmp/home-full" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-full/.config" \
+        XDG_CACHE_HOME="$tmp/home-full/.cache" \
+        XDG_DATA_HOME="$tmp/home-full/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        FZF_CTRL_T_COMMAND="" \
+        FZF_ALT_C_COMMAND="" \
+        FZF_CTRL_T_OPTS="" \
+        "$full_bin/zsh" -i -c '
+            [[ "$FZF_DEFAULT_COMMAND" == "fd --type f --hidden --exclude .git" ]] || exit 1
+            (( ${+FZF_CTRL_T_COMMAND} )) && [[ -z "$FZF_CTRL_T_COMMAND" ]] || exit 2
+            (( ${+FZF_ALT_C_COMMAND} )) && [[ -z "$FZF_ALT_C_COMMAND" ]] || exit 3
+            (( ${+FZF_CTRL_T_OPTS} )) && [[ -z "$FZF_CTRL_T_OPTS" ]] || exit 4
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "explicit empty FZF_* overrides were clobbered ($rc)"; }
+
+    # 4b. Unrecognized `fzf --zsh` output must never be eval'd or clobber Tab.
+    local bad_fzf_bin="$tmp/bad-fzf-bin"
+    mkdir -p "$bad_fzf_bin" "$tmp/home-badfzf"
+    cp -a "$bare_bin/." "$bad_fzf_bin/"
+    cat > "$bad_fzf_bin/fzf" <<'EOF'
+#!/usr/bin/env sh
+if [ "$1" = "--zsh" ]; then
+cat <<'ZEOF'
+FZF_UNRECOGNIZED_EVALED=1
+fzf-completion() { :; }
+zle -N fzf-completion
+bindkey '^I' fzf-completion
+ZEOF
+fi
+EOF
+    chmod +x "$bad_fzf_bin/fzf"
+    env -i PATH="$bad_fzf_bin" HOME="$tmp/home-badfzf" TERM=xterm-256color \
+        XDG_CONFIG_HOME="$tmp/home-badfzf/.config" \
+        XDG_CACHE_HOME="$tmp/home-badfzf/.cache" \
+        XDG_DATA_HOME="$tmp/home-badfzf/.local/share" \
+        ZDOTDIR="$PWD" ZSH_CONFIG_DIR="$PWD" ZSH_ENABLE_PLUGINS=0 ZSH_DISABLE_POSH=1 \
+        "$bad_fzf_bin/zsh" -i -c '
+            [[ -z "${FZF_UNRECOGNIZED_EVALED:-}" ]] || exit 1
+            [[ "$(bindkey "^I")" == *"complete-word" ]] || exit 2
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "unrecognized fzf --zsh output was evaluated or clobbered Tab ($rc)"; }
+
+    # 4c. grepc / ff / fdir consistency: hidden + gitignored files matched,
+    # .git excluded, fixed-string literals respected (grep/find fallback and
+    # real rg/fd when installed on the host).
+    local search_dir="$tmp/search-fixture"
+    mkdir -p "$search_dir/.git/SubDir[1]" "$search_dir/SubDir[1]"
+    printf 'ignored.txt\n' > "$search_dir/.gitignore"
+    printf 'needle[0]=env\n' > "$search_dir/.env"
+    printf 'needle[0]=ignored\n' > "$search_dir/ignored.txt"
+    printf 'needle[0]=git-noise\n' > "$search_dir/.git/config"
+    printf 'hello\n' > "$search_dir/MyFile[1].env"
+    printf 'hidden\n' > "$search_dir/.hidden_file"
+    printf 'git\n' > "$search_dir/.git/MyFile[1].env"
+
+    env -i PATH="$bare_bin" HOME="$tmp/home-bare" ZSH_CONFIG_DIR="$PWD" SEARCH_DIR="$search_dir" \
+        "$bare_bin/zsh" -fc '
+            typeset -a ZSH_MODULES_LOADED
+            source "$ZSH_CONFIG_DIR/modules/utils.zsh"
+            cd "$SEARCH_DIR" || exit 1
+            local g_out f_out d_out
+            g_out="$(grepc "needle[0]" 0)" || exit 2
+            [[ "$g_out" == *".env"* && "$g_out" == *"ignored.txt"* && "$g_out" != *".git/"* ]] || exit 3
+            f_out="$(ff "myfile[1]")" || exit 4
+            [[ "$f_out" == *"MyFile[1].env"* && "$f_out" != *".git/"* ]] || exit 5
+            [[ "$(ff "hidden_file")" == *".hidden_file"* ]] || exit 6
+            d_out="$(fdir "subdir[1]")" || exit 7
+            [[ "$d_out" == *"SubDir[1]"* && "$d_out" != *".git/"* ]] || exit 8
+        ' >/dev/null 2>&1
+    rc=$?
+    [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "grepc/ff/fdir fallback semantics failed ($rc)"; }
+
+    local real_rg real_fd real_bin="$tmp/real-search-bin"
+    real_rg="$(command -v rg 2>/dev/null || true)"
+    real_fd="$(command -v fd 2>/dev/null || true)"
+    if [[ -n "$real_rg" || -n "$real_fd" ]]; then
+        mkdir -p "$real_bin"
+        cp -a "$bare_bin/." "$real_bin/"
+        [[ -n "$real_rg" ]] && ln -sf "$real_rg" "$real_bin/rg"
+        [[ -n "$real_fd" ]] && ln -sf "$real_fd" "$real_bin/fd"
+        env -i PATH="$real_bin" HOME="$tmp/home-bare" ZSH_CONFIG_DIR="$PWD" SEARCH_DIR="$search_dir" \
+            "$real_bin/zsh" -fc '
+                typeset -a ZSH_MODULES_LOADED
+                source "$ZSH_CONFIG_DIR/modules/utils.zsh"
+                cd "$SEARCH_DIR" || exit 1
+                if (( $+commands[rg] )); then
+                    local g_out
+                    g_out="$(grepc "needle[0]" 0)" || exit 2
+                    [[ "$g_out" == *".env"* && "$g_out" == *"ignored.txt"* && "$g_out" != *".git/"* ]] || exit 3
+                fi
+                if (( $+commands[fd] )); then
+                    local f_out d_out
+                    f_out="$(ff "myfile[1]")" || exit 4
+                    [[ "$f_out" == *"MyFile[1].env"* && "$f_out" != *".git/"* ]] || exit 5
+                    [[ "$(ff "hidden_file")" == *".hidden_file"* ]] || exit 6
+                    d_out="$(fdir "subdir[1]")" || exit 7
+                    [[ "$d_out" == *"SubDir[1]"* && "$d_out" != *".git/"* ]] || exit 8
+                fi
+            ' >/dev/null 2>&1
+        rc=$?
+        [[ $rc -eq 0 ]] || { rm -rf "$tmp"; log_fail "grepc/ff/fdir real rg/fd parity failed ($rc)"; }
+    fi
 
     # 5. With fzf-tab and history-substring-search active, fzf-tab owns ^I
     # (never clobbered by fzf completion.zsh or keybindings.zsh) and Up/Down

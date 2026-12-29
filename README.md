@@ -1,4 +1,4 @@
-# Zsh Configuration v5.6.0
+# Zsh Configuration v5.6.1
 
 A personal, modular Zsh configuration for macOS, Linux, and WSL.
 

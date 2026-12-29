@@ -62,8 +62,8 @@ Feature toggles (set in `env/local/environment.env` unless noted):
 
 `mkcd`, `up`, `backup`, `ff`, `fdir`, `grepc`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
 
-- `ff <pattern>` and `fdir <pattern>` prefer `fd` (or Debian/Ubuntu `fdfind`) with `--fixed-strings --hidden --no-ignore --exclude .git` and fall back to `find`. The external `fd` binary is never shadowed.
-- `grepc <pattern> [context_lines]` prefers `rg` (`ripgrep`) and falls back to `grep -r`.
+- `ff <pattern>` and `fdir <pattern>` run a unified case-insensitive fixed-string search (including hidden and gitignored files, excluding `.git`) via `fd` (`fdfind`) when installed or `find` otherwise. The external `fd` binary is never shadowed.
+- `grepc <pattern> [context_lines]` runs a fixed-string context search (`-F`, including hidden and gitignored files such as `.env`, excluding `.git`) via `rg` (`ripgrep`) when installed or `grep -r` otherwise.
 - `z` and `zi` are initialized directly in interactive shells by `modules/navigation.zsh` when `zoxide` is installed, with `z` completion registered in `modules/completion.zsh` after `compinit`.
 
 ## Keybindings
@@ -86,7 +86,7 @@ Standard commands (`ls`, `cat`, `grep`, `find`, `cd`, `top`, `diff`, `fd`) keep 
 
 - File listing (`modules/aliases.zsh`): when `eza` is installed, `l='eza'`, `ll='eza -lh --git'`, `la='eza -a'`, `lla='eza -lah --git'`, `lt='eza --tree --level=2'`; otherwise `l`/`ll`/`la`/`lla` wrap `ls`.
 - File viewing (`modules/aliases.zsh`): `c` uses `bat` → `batcat` → `cat`.
-- `fzf` defaults (`modules/env.zsh`): when `fzf` is installed and the corresponding variable is unset, exports `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND` (using `fd`/`fdfind`) and `FZF_CTRL_T_OPTS` (using `bat`/`batcat` preview). User-defined values in `env/local/environment.env` or `local.zsh` are always preserved.
+- `fzf` defaults (`modules/env.zsh`): when `fzf` is installed and the corresponding variable is unset, exports `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND` (using `fd`/`fdfind`) and `FZF_CTRL_T_OPTS` (using `bat`/`batcat` preview). User-defined values — including explicit empty strings (e.g., `export FZF_CTRL_T_COMMAND=''` to disable a shortcut) — are always preserved.
 
 ## Project version
 

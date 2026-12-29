@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.6.1
+
+- **FZF empty-string override preservation** (`modules/env.zsh`): switched `FZF_DEFAULT_COMMAND`, `FZF_CTRL_T_COMMAND`, `FZF_ALT_C_COMMAND`, and `FZF_CTRL_T_OPTS` defaults from `:-` / `-z` to unset-only checks (`-` / `${+VAR}`), so explicit empty strings (used by fzf to disable `Ctrl+T` / `Alt+C` or preview) are never overwritten.
+- **Consistent search semantics across machines** (`modules/utils.zsh`):
+  - `grepc`: unified `rg` (`--hidden --no-ignore --glob '!.git' -F`) and `grep` (`-r -F --exclude-dir=.git`) so both find hidden/gitignored files (e.g. `.env`), exclude `.git`, and match fixed strings consistently.
+  - `ff` & `fdir`: unified case-insensitive fixed-string matching and `.git` exclusion across `fd`/`fdfind` (`--fixed-strings --ignore-case --hidden --no-ignore --exclude .git`) and `find` (`-path '*/.git' -prune -o ... -iname` with glob metacharacters escaped).
+- **Safer `fzf` initialization fallback** (`modules/keybindings.zsh`): refuse to `eval` raw `fzf --zsh` output if section markers are unrecognized (falling back to standalone `key-bindings.zsh` files or skipping cleanly), guaranteeing future `fzf` format changes cannot clobber `Tab` / `fzf-tab`.
+- **Regression tests** (`test.sh`): added tests for explicit empty `FZF_*` variables, unrecognized `fzf --zsh` output safety, and `grepc`/`ff`/`fdir` parity across both fallback tools and real `rg`/`fd`.
+
 ## v5.6.0
 
 - **Breaking / compatibility**: renamed the `fd()` directory-search helper in `modules/utils.zsh` to `fdir()` so it no longer shadows the external `fd` binary, and removed the redundant `fzf_widgets()` helper in favor of official `fzf` key-bindings integration.
