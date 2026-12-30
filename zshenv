@@ -45,8 +45,10 @@ typeset -gaU ZSH_MODULES_LOADED=()
 typeset +gx ZSH_ENV_LOADED=1
 
 # QODERCN_DISPATCHER_PATH v1
-path=("$HOME/.qoder-cn/entry" ${path:#"$HOME/.qoder-cn/entry"})
-export PATH
+if [[ -d "$HOME/.qoder-cn/entry" ]]; then
+    path=("$HOME/.qoder-cn/entry" ${path:#"$HOME/.qoder-cn/entry"})
+    export PATH
+fi
 # END QODERCN_DISPATCHER_PATH v1
 # Guarded with [[ -s ]] so a machine without a cargo install (fresh installs,
 # CI) cannot fail zshenv — the same rationale as the guarded bun block in

@@ -376,7 +376,7 @@ EOF
         PLUGIN_HINT_LOG="$PLUGIN_TMP/hints"
         source "$PLUGIN_MODULE" || exit 1
         plugins_load
-        [[ "$(wc -l < "$PLUGIN_TMP/hints")" == 1 ]]
+        (( $(wc -l < "$PLUGIN_TMP/hints") == 1 ))
     ' >/dev/null 2>&1 || { rm -rf "$plugin_tmp"; log_fail "disabled plugin hint is not limited to once"; }
     rm -rf "$plugin_tmp"
     log_pass
