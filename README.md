@@ -83,6 +83,7 @@ PATH is managed centrally by `modules/env.zsh`. All directories are added throug
 
 | Directory | Purpose |
 |-----------|---------|
+| `$HOME/.atuin/bin` | Atuin |
 | `$HOME/.bun/bin` | Bun |
 | `$HOME/.deno/bin` | Deno |
 | `$GOPATH/bin` | Go |

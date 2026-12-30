@@ -35,6 +35,7 @@ add_to_path() {
 # entry (~/.local/bin) ends up with the highest priority, matching the usual
 # pipx/pnpm/cargo expectations.
 typeset -a _env_user_bins=(
+    "$HOME/.atuin/bin"
     "$HOME/.bun/bin"
     "$HOME/.deno/bin"
     "${GOPATH:-$HOME/go}/bin"
