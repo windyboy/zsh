@@ -256,6 +256,137 @@ test_modules() {
     rm -rf "$backup_tmp"
     [[ $backup_rc -eq 0 ]] || log_fail "backup() safety and error handling failed ($backup_rc)"
 
+    # pcmd() & psfind(): argument validation, /proc argv fidelity, ps -ww fallback,
+    # permission vs not-found error reporting, combined flags, and psfind auxww.
+    local pcmd_rc
+    zsh -fc '
+        ZSH_CONFIG_DIR="$PWD"
+        typeset -a ZSH_MODULES_LOADED
+        source ./modules/utils.zsh
+
+        # 1. Help exits 0 and prints usage
+        out="$(pcmd --help)" || exit 1
+        [[ "$out" == *"Usage: pcmd"* ]] || exit 2
+
+        # 2. Invalid/missing arguments return non-zero (non-TTY does not launch fzf)
+        pcmd </dev/null >/dev/null 2>&1 && exit 3
+        pcmd abc >/dev/null 2>&1 && exit 4
+        pcmd 0 >/dev/null 2>&1 && exit 5
+        pcmd -1 >/dev/null 2>&1 && exit 6
+        pcmd 1 2 >/dev/null 2>&1 && exit 7
+        pcmd --unknown 1 >/dev/null 2>&1 && exit 8
+
+        # 3. Live PID preserves exact argv boundaries on Linux /proc (including spaces & quotes)
+        out="$(pcmd "$$")" || exit 9
+        [[ "$out" == *"zsh"* ]] || exit 10
+        if [[ -r "/proc/$$/cmdline" ]]; then
+            [[ "$out" == *"'\''arg with spaces'\''"* ]] || exit 11
+            out="$(pcmd -l "$$")" || exit 12
+            local -a lines
+            lines=("${(@f)out}")
+            (( ${#lines} >= 5 )) || exit 13
+            [[ "${lines[1]}" == *zsh && "${lines[2]}" == "-fc" ]] || exit 14
+            [[ "${lines[-2]}" == "arg with spaces" && "${lines[-1]}" == "quote'\''val" ]] || exit 15
+        fi
+
+        # 4. Combined flags (-lp / -pl) parse cleanly and stay pipe-safe when stdout is not a TTY
+        out="$(pcmd -lp "$$")" || exit 16
+        [[ -n "$out" ]] || exit 17
+        out="$(pcmd "$$" --lines --pager)" || exit 18
+        [[ -n "$out" ]] || exit 19
+
+        # 5. ps -ww fallback when /proc/<pid>/cmdline is absent, leading-dash safety
+        local fallback_pid=42424242
+        ps() {
+            [[ "$*" == "-ww -p 42424242 -o args=" ]] || return 2
+            print -r -- "-zsh --flag=value"
+        }
+        out="$(pcmd "$fallback_pid")" || exit 20
+        [[ "$out" == "-zsh --flag=value" ]] || exit 21
+
+        # 6. Distinguish permission denied vs process not found vs unreadable
+        ps() { return 1; }
+        kill() { print -r -- "kill 42424242 failed: operation not permitted" >&2; return 1; }
+        err="$(pcmd "$fallback_pid" 2>&1)" && exit 22
+        [[ "$err" == *"permission denied"* ]] || exit 23
+
+        kill() { print -r -- "kill 42424242 failed: no such process" >&2; return 1; }
+        err="$(pcmd "$fallback_pid" 2>&1)" && exit 24
+        [[ "$err" == *"process not found"* ]] || exit 25
+
+        kill() { return 0; }
+        err="$(pcmd "$fallback_pid" 2>&1)" && exit 26
+        [[ "$err" == *"unable to read command line"* ]] || exit 27
+
+        # 7. psfind uses ps auxww and accepts patterns starting with a dash
+        psfind --help >/dev/null || exit 28
+        psfind >/dev/null 2>&1 && exit 29
+        ps() {
+            [[ "$*" == "auxww" ]] || return 2
+            print -r -- "windy 123 0.0 0.1 java -Xmx4g -jar app.jar"
+            print -r -- "windy 124 0.0 0.1 grep -i -- -Xmx4g"
+        }
+        out="$(psfind -Xmx4g)" || exit 30
+        [[ "$out" == *"java -Xmx4g"* && "$out" != *"grep -i"* ]] || exit 31
+        true
+    ' _ "arg with spaces" "quote'val" >/dev/null 2>&1
+    pcmd_rc=$?
+    [[ $pcmd_rc -eq 0 ]] || log_fail "pcmd()/psfind() behavior and validation failed ($pcmd_rc)"
+
+    # pcmd() interactive TTY paths: fzf picker (no PID) and -p/-lp pager flags.
+    local pcmd_tty_tmp pcmd_tty_rc
+    pcmd_tty_tmp="$(mktemp -d)"
+    mkdir -p "$pcmd_tty_tmp/bin"
+    cat > "$pcmd_tty_tmp/bin/fzf" <<'EOF'
+#!/usr/bin/env sh
+printf '%s\n' "$*" > "$PCMD_TTY_TMP/fzf.args"
+cat > "$PCMD_TTY_TMP/fzf.in"
+printf '  42424242 windy java -Xmx4g -jar demo.jar\n'
+EOF
+    cat > "$pcmd_tty_tmp/bin/less" <<'EOF'
+#!/usr/bin/env sh
+printf 'LESS[%s]:%s\n' "$*" "$(cat)"
+EOF
+    chmod +x "$pcmd_tty_tmp/bin/fzf" "$pcmd_tty_tmp/bin/less"
+    cat > "$pcmd_tty_tmp/run.zsh" <<'EOF'
+ZSH_CONFIG_DIR="$PCMD_REPO_DIR"
+typeset -a ZSH_MODULES_LOADED
+source "$PCMD_REPO_DIR/modules/utils.zsh"
+ps() {
+    case "$*" in
+        "-ww -eo pid=,user=,args=")
+            print -r -- "  42424242 windy java -Xmx4g -jar demo.jar"
+            ;;
+        "-ww -p 42424242 -o args=")
+            print -r -- "java -Xmx4g -jar demo.jar"
+            ;;
+        *)
+            return 2
+            ;;
+    esac
+}
+print -rn -- "PICK="
+pcmd
+pcmd -p 42424242
+pcmd -lp 42424242
+EOF
+    PCMD_REPO_DIR="$PWD" PCMD_TTY_TMP="$pcmd_tty_tmp" PATH="$pcmd_tty_tmp/bin:$PATH" zsh -fc '
+        zmodload zsh/zpty 2>/dev/null || exit 0
+        zpty pcmd_tty zsh -f "$PCMD_TTY_TMP/run.zsh" || exit 1
+        local out="" chunk=""
+        while zpty -r pcmd_tty chunk; do out+="$chunk"; done
+        zpty -d pcmd_tty
+        out="${out//$'\''\r'\''/}"
+        [[ "$out" == *"PICK=java -Xmx4g -jar demo.jar"* ]] || exit 2
+        [[ "$out" == *"LESS[-SR]:java -Xmx4g -jar demo.jar"* ]] || exit 3
+        [[ "$out" == *"LESS[-RFX]:java -Xmx4g -jar demo.jar"* ]] || exit 4
+        [[ "$(<"$PCMD_TTY_TMP/fzf.args")" == *"--preview="* ]] || exit 5
+        [[ "$(<"$PCMD_TTY_TMP/fzf.in")" == *"42424242"* ]] || exit 6
+    ' >/dev/null 2>&1
+    pcmd_tty_rc=$?
+    rm -rf "$pcmd_tty_tmp"
+    [[ $pcmd_tty_rc -eq 0 ]] || log_fail "pcmd() interactive fzf/pager TTY tests failed ($pcmd_tty_rc)"
+
     # Single-module reload must actually re-run idempotent modules (env) and
     # keep ZSH_MODULES_LOADED deduplicated across repeated reloads.
     local reload_tmp reload_rc
@@ -748,7 +879,7 @@ test_documentation() {
     grep -q 'ZSH_PLUGIN_STATUS' modules/lib/validation.zsh \
         || log_fail "validation does not expose degraded plugin state"
 
-    for command in mkcd up backup ff fdir grepc posh_theme posh_themes change_theme; do
+    for command in mkcd up backup ff fdir grepc pcmd psfind posh_theme posh_themes change_theme; do
         grep -REq "^${command}\\(\\)" modules themes || log_fail "documented helper missing: $command"
     done
 

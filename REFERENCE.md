@@ -60,10 +60,12 @@ Feature toggles (set in `env/local/environment.env` unless noted):
 
 ## Useful helpers
 
-`mkcd`, `up`, `backup`, `ff`, `fdir`, `grepc`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
+`mkcd`, `up`, `backup`, `ff`, `fdir`, `grepc`, `pcmd`, `psfind`, `posh_theme`, `posh_themes`, and `change_theme` are implemented in the modules and theme loader. Use `function_name --help` where supported.
 
 - `ff <pattern>` and `fdir <pattern>` run a unified case-insensitive fixed-string search (including hidden and gitignored files, excluding `.git`) via `fd` (`fdfind`) when installed or `find` otherwise. The external `fd` binary is never shadowed.
 - `grepc <pattern> [context_lines]` runs a fixed-string context search (`-F`, including hidden and gitignored files such as `.env`, excluding `.git`) via `rg` (`ripgrep`) when installed or `grep -r` otherwise.
+- `pcmd [-l|--lines] [-p|--pager] [pid]` prints the untruncated command line for a PID: on Linux it reads `/proc/<pid>/cmdline` with exact `argv` boundaries (shell-quoted on one line by default, or one argument per line with `-l`/`--lines`), falling back to `ps -ww -p <pid> -o args=` on macOS or for kernel threads. Pass `-p`/`--pager` to scroll in `less` (`-SR` for single line, `-RFX` with `-l`), or omit `[pid]` in an interactive terminal with `fzf` installed to pick a process with a live full-command preview.
+- `psfind <pattern>` searches processes with untruncated command lines (`ps auxww`).
 - `z` and `zi` are initialized directly in interactive shells by `modules/navigation.zsh` when `zoxide` is installed, with `z` completion registered in `modules/completion.zsh` after `compinit`.
 
 ## Keybindings

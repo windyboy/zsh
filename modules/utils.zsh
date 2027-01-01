@@ -99,7 +99,135 @@ newproject() {
 lcount() { [[ $# -eq 0 ]] && echo "Usage: lcount <file...>" && return 1; for f in "$@"; do [[ -f "$f" ]] && echo "$f: $(wc -l < "$f") lines" || color_red "$f: Not found"; done; }
 
 # -------------------- Process/Network --------------------
-psfind() { [[ $# -eq 0 ]] && echo "Usage: psfind <process_name>" && return 1; ps aux | grep -i "$1" | grep -v grep; }
+psfind() {
+    [[ "$1" == "-h" || "$1" == "--help" ]] && { echo "Usage: psfind <pattern>"; return 0; }
+    [[ $# -eq 1 ]] || { echo "Usage: psfind <pattern>" >&2; return 1; }
+    ps auxww | grep -i -- "$1" | grep -v '[g]rep'
+}
+# Show full command line for a PID (Linux /proc exact argv + macOS ps -ww fallback)
+pcmd() {
+    local -A opts
+    zparseopts -D -E -F -A opts h -help l -lines p -pager 2>/dev/null || {
+        echo "Usage: pcmd [-l|--lines] [-p|--pager] [pid]" >&2
+        return 1
+    }
+    [[ "$1" == "--" ]] && shift
+
+    if (( ${+opts[-h]} || ${+opts[--help]} )); then
+        echo "Usage: pcmd [-l|--lines] [-p|--pager] [pid]"
+        echo "  -l, --lines  Print each argument on its own line (Linux /proc)"
+        echo "  -p, --pager  View output in a pager (less -SR / less -RFX when TTY)"
+        echo "  (no pid)     Interactive process picker via fzf when available"
+        return 0
+    fi
+
+    local split_lines=0 use_pager=0 pid=""
+    (( ${+opts[-l]} || ${+opts[--lines]} )) && split_lines=1
+    (( ${+opts[-p]} || ${+opts[--pager]} )) && use_pager=1
+
+    if [[ $# -eq 0 ]]; then
+        if (( $+commands[fzf] )) && [[ -t 0 && -t 1 ]]; then
+            local selected preview_cmd
+            preview_cmd='if [ -r /proc/{1}/cmdline ] && [ -n "$(tr -d '\''\0'\'' < /proc/{1}/cmdline 2>/dev/null)" ]; then tr '\''\0'\'' '\''\n'\'' < /proc/{1}/cmdline 2>/dev/null; else ps -ww -p {1} -o args= 2>/dev/null; fi'
+            selected="$(
+                ps -ww -eo pid=,user=,args= 2>/dev/null | \
+                    command fzf \
+                        --prompt='pcmd> ' \
+                        --header='Select a process (Enter to print full command)' \
+                        --height=80% \
+                        --reverse \
+                        --preview="$preview_cmd" \
+                        --preview-window='down:50%:wrap'
+            )" || return $?
+            pid="${${=selected}[1]}"
+            [[ -n "$pid" ]] || return 1
+        else
+            echo "Usage: pcmd [-l|--lines] [-p|--pager] [pid]" >&2
+            return 1
+        fi
+    elif [[ $# -eq 1 ]]; then
+        pid="$1"
+    else
+        echo "Usage: pcmd [-l|--lines] [-p|--pager] [pid]" >&2
+        return 1
+    fi
+
+    if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Usage: pcmd [-l|--lines] [-p|--pager] [pid]" >&2
+        return 1
+    fi
+
+    local output="" from_proc=0
+    local cmdline_file="/proc/$pid/cmdline"
+    if [[ -r "$cmdline_file" ]]; then
+        local raw_cmdline
+        if raw_cmdline="$(<"$cmdline_file" 2>/dev/null)"; then
+            local -a args=("${(@0)raw_cmdline}")
+            while (( ${#args} > 0 )) && [[ -z "${args[-1]}" ]]; do
+                args[-1]=()
+            done
+            if (( ${#args} > 0 )); then
+                from_proc=1
+                if (( split_lines )); then
+                    output="${(F)args}"
+                else
+                    output="${(j: :)${(@q-)args}}"
+                fi
+            fi
+        fi
+    fi
+
+    if (( ! from_proc )); then
+        output="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || output=""
+        if [[ -z "$output" ]]; then
+            if [[ -d "/proc/$pid" && ! -r "$cmdline_file" ]]; then
+                color_red "pcmd: permission denied: $pid" >&2
+                return 1
+            fi
+            local kill_err
+            if ! kill_err="$(LC_ALL=C kill -0 "$pid" 2>&1)"; then
+                local lower_err="${(L)kill_err}"
+                if [[ "$lower_err" == *"not permitted"* || "$lower_err" == *"permission denied"* || "$lower_err" == *"not owner"* ]]; then
+                    color_red "pcmd: permission denied: $pid" >&2
+                else
+                    color_red "pcmd: process not found: $pid" >&2
+                fi
+            else
+                color_red "pcmd: unable to read command line: $pid" >&2
+            fi
+            return 1
+        fi
+        if (( split_lines )) && [[ ! -d /proc ]]; then
+            color_yellow "pcmd: -l/--lines requires Linux /proc; showing single line" >&2
+        fi
+    fi
+
+    if (( use_pager )) && [[ -t 1 ]]; then
+        if (( $+commands[less] )); then
+            if (( split_lines )); then
+                print -r -- "$output" | command less -RFX
+            else
+                print -r -- "$output" | command less -SR
+            fi
+            return $?
+        elif [[ -n "${PAGER:-}" ]]; then
+            print -r -- "$output" | ${=PAGER}
+            return $?
+        fi
+    fi
+
+    print -r -- "$output"
+}
+if (( ${+functions[compdef]} )); then
+    _pcmd_complete() {
+        _arguments -s \
+            '(-h --help)'{-h,--help}'[Show usage information]' \
+            '(-l --lines)'{-l,--lines}'[Print each argument on its own line (Linux /proc)]' \
+            '(-p --pager)'{-p,--pager}'[View output in a pager (less -SR / less -RFX)]' \
+            '1:process:_pids'
+    }
+    compdef _pcmd_complete pcmd
+fi
 monitor() { top -l 1 -s 0 | grep "CPU usage" 2>/dev/null || top -b -n1 | head -20; }
 myip() { curl -s ifconfig.me 2>/dev/null || color_red "Unable to get external IP"; }
 portcheck() { [[ $# -eq 0 ]] && echo "Usage: portcheck <port>" && return 1; nc -z localhost "$1" && color_green "Port $1: Open" || color_red "Port $1: Closed"; }
